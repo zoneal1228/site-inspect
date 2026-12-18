@@ -32,6 +32,13 @@ label{display:block;font-size:14px;font-weight:600;color:var(--mute);margin:14px
 .insp b{display:block;font-size:17px}
 .insp small{color:var(--mute)}
 .insp .n{margin-left:auto;background:var(--bg);border-radius:20px;padding:4px 10px;font-weight:700}
+.insp.sel{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+.check{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-weight:800;color:#fff}
+.insp.sel .check{background:var(--accent);border-color:var(--accent)}
+.site-h{font-size:18px;margin:22px 2px 10px;display:flex;gap:8px;align-items:baseline}
+.site-h:first-child{margin-top:4px}
+.site-h small{font-weight:500;color:var(--mute);font-size:14px}
+button:disabled{opacity:.45}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
 .item{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:start}
 .item img{width:132px;height:132px;object-fit:cover;border-radius:10px;background:var(--bg);display:block}
@@ -78,6 +85,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <button id="back" class="ghost hidden" aria-label="Back">‹ Back</button>
   <h1 id="title">Site Inspect</h1>
   <button id="menuBtn" class="ghost hidden">Report</button>
+  <button id="combineBtn" class="ghost hidden">Combine</button>
 </header>
 
 <main>
@@ -121,6 +129,9 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
     <div id="loc" class="loc"><span class="dot"></span><div style="flex:1"><div id="locText" class="addr pending">Getting location…</div><div id="locSub" class="meta"></div></div><button type="button" id="locRetry" class="hidden" style="min-height:36px;padding:4px 10px">Retry</button></div>
     <label for="addrEdit">Address (edit if needed)</label>
     <input id="addrEdit" autocomplete="off">
+    <label for="site">Site / community</label>
+    <input id="site" list="siteList" autocomplete="off" placeholder="e.g. Maple Ridge Apartments">
+    <datalist id="siteList"></datalist>
     <label for="unit">Building / unit</label>
     <input id="unit" placeholder="e.g. Bldg 4, Unit 212" autocomplete="off">
     <label for="note">Issue</label>
@@ -143,6 +154,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <button id="mPrint">Print / Save as PDF</button>
       <button id="mCopy">Copy notes as text</button>
       <button id="mLib">Add photos from library</button>
+      <button id="mSite">Start next site</button>
       <button id="mRename">Rename inspection</button>
       <button id="mDelete" style="color:var(--accent)">Delete inspection</button>
       <button id="mClose">Close</button>
@@ -153,7 +165,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 <!-- Confirm -->
 <dialog id="askDlg">
   <form class="sheet" method="dialog">
-    <p id="askText" style="font-size:17px"></p>
+    <p id="askText" style="font-size:17px;white-space:pre-line"></p>
     <input id="askInput" class="hidden">
     <div class="row" style="margin-top:14px">
       <button value="no">Cancel</button>

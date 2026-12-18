@@ -121,11 +121,12 @@ async function stamped(it, insp) {
   x.font = `700 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   x.fillText(head[0], pad, y, W - pad * 2); y += lh;
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
-  x.fillStyle = '#cfe0d6'; x.fillText(head[1] + (insp ? ' · ' + insp.name : ''), pad, y, W - pad * 2); y += lh;
+  x.fillStyle = '#cfe0d6'; x.fillText(head[1] + ' · ' + siteOf(it, insp), pad, y, W - pad * 2); y += lh;
   x.fillStyle = '#fff';
   for (const l of noteLines) { x.fillText(l, pad, y, W - pad * 2); y += lh; }
   return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
 }
+const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
 /* ---------- UI helpers ---------- */
@@ -144,12 +145,17 @@ function ask(text, {input = null, ok = 'OK'} = {}) {
 /* ---------- state + views ---------- */
 let cur = null;            // current inspection
 const urls = new Map();    // item id -> object URL
+let curSites = [];         // site names in the open inspection, in walk order
+let selecting = false;     // home screen: picking inspections to combine
+const selected = new Set();
 
 function show(view) {
   $('home').classList.toggle('hidden', view !== 'home');
   $('detail').classList.toggle('hidden', view !== 'detail');
   $('back').classList.toggle('hidden', view === 'home');
   $('menuBtn').classList.toggle('hidden', view === 'home');
+  $('combineBtn').classList.add('hidden');
+  $('fab').disabled = false;
   $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
   $('title').textContent = view === 'home' ? 'Site Inspect' : cur.name;
 }
@@ -159,12 +165,20 @@ async function renderHome() {
   const list = (await all('insp')).sort((a, b) => b.created - a.created);
   const items = await all('items');
   const count = id => items.filter(i => i.inspId === id).length;
-  $('inspList').innerHTML = list.length ? list.map(i => `
-    <button class="card insp" data-id="${esc(i.id)}">
-      <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}</small></span>
+  const siteCount = i => new Set(items.filter(x => x.inspId === i.id).map(x => siteOf(x, i))).size;
+  $('combineBtn').classList.toggle('hidden', list.length < 2);
+  $('combineBtn').textContent = selecting ? 'Cancel' : 'Combine';
+  if (selecting) {
+    $('fab').textContent = selected.size < 2 ? 'Select 2 or more to combine' : `Combine ${selected.size} inspections`;
+    $('fab').disabled = selected.size < 2;
+  }
+  $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap the inspections to combine into one report.</p>` : '') + (list.length ? list.map(i => `
+    <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
+      ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
+      <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
       <span class="n">${count(i.id)}</span>
     </button>`).join('')
-    : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`;
+    : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
 }
 
 async function openInsp(id) {
@@ -175,13 +189,25 @@ async function openInsp(id) {
   await renderItems();
 }
 
+// Items grouped by site, sites in the order they were first visited, items by time.
+function groupBySite(items) {
+  const m = new Map();
+  for (const it of items) { const k = siteOf(it, cur); if (!m.has(k)) m.set(k, []); m.get(k).push(it); }
+  return [...m].map(([site, items]) => ({site, items}));
+}
+
 async function renderItems() {
   const items = (await itemsOf(cur.id)).sort((a, b) => a.created - b.created);
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();
   $('rTitle').textContent = cur.name;
-  $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`;
-  $('itemList').innerHTML = items.length ? items.map((it, n) => {
+  const groups = groupBySite(items);
+  curSites = groups.map(g => g.site);
+  $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`;
+  let n = -1;
+  const multi = groups.length > 1;
+  $('itemList').innerHTML = items.length ? groups.map(g => (multi ? `<h2 class="site-h">${esc(g.site)} <small>${g.items.length} item${g.items.length === 1 ? '' : 's'}</small></h2>` : '') + g.items.map(it => {
+    n++;
     const u = URL.createObjectURL(it.photo); urls.set(it.id, u);
     const addr = it.address
       ? `<div class="addr">${esc(it.address)}</div>`
@@ -195,12 +221,13 @@ async function renderItems() {
         <div class="actions"><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>
       </div>
     </div>`;
-  }).join('')
+  }).join('')).join('')
     : `<div class="empty"><p style="font-size:18px;font-weight:600">No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;
 }
 
 /* ---------- new inspection ---------- */
 $('fab').addEventListener('click', () => {
+  if (!cur && selecting) return combine();
   if (!cur) { $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || ''; $('newDlg').showModal(); return; }
   locPromise = locate(); locPromise.catch(() => {}); // start GPS while the camera opens
   $('cam').value = ''; $('cam').click();
@@ -228,9 +255,11 @@ $('lib').addEventListener('change', async e => {
   newItem(files[0]);
 });
 
+const currentSite = () => localStorage.getItem('site:' + cur.id) || curSites[curSites.length - 1] || cur.name;
+
 async function newItem(file) {
   const photo = await shrink(file);
-  editing = {id: uid(), inspId: cur.id, created: Date.now(), photo, note: '', unit: localStorage.getItem('unit:' + cur.id) || '', address: '', lat: null, lon: null, acc: null, isNew: true};
+  editing = {id: uid(), inspId: cur.id, created: Date.now(), photo, note: '', site: currentSite(), unit: localStorage.getItem('unit:' + cur.id) || '', address: '', lat: null, lon: null, acc: null, isNew: true};
   openEditor();
   resolveLocation(editing);
 }
@@ -272,6 +301,8 @@ function openEditor() {
   const it = editing;
   $('prev').src = URL.createObjectURL(it.photo);
   $('note').value = it.note; $('unit').value = it.unit;
+  $('site').value = siteOf(it, cur);
+  $('siteList').innerHTML = curSites.map(x => `<option value="${esc(x)}">`).join('');
   $('addrEdit').value = it.address; delete $('addrEdit').dataset.touched;
   if (!it.isNew) {
     if (it.address) setLoc('ok', it.address, it.acc ? `GPS ±${it.acc} m` : '');
@@ -295,6 +326,8 @@ $('itemForm').addEventListener('submit', async e => {
   const it = editing; if (!it) return;
   it.note = $('note').value.trim();
   it.unit = $('unit').value.trim();
+  it.site = $('site').value.trim() || cur.name;
+  if (it.isNew) try { localStorage.setItem('site:' + cur.id, it.site); } catch {}
   const typed = $('addrEdit').value.trim();
   if ($('addrEdit').dataset.touched || !it.address) it.address = typed;
   it.manualAddr = !!$('addrEdit').dataset.touched;
@@ -316,8 +349,34 @@ $('itemList').addEventListener('click', async e => {
     if (await ask('Delete this photo and its notes?', {ok: 'Delete'})) { await del('items', id); renderItems(); }
   } else { editing = it; openEditor(); }
 });
-$('inspList').addEventListener('click', e => { const b = e.target.closest('.insp'); if (b) openInsp(b.dataset.id); });
-$('back').addEventListener('click', renderHome);
+$('inspList').addEventListener('click', e => {
+  const b = e.target.closest('.insp'); if (!b) return;
+  if (!selecting) return openInsp(b.dataset.id);
+  const id = b.dataset.id;
+  selected.has(id) ? selected.delete(id) : selected.add(id);
+  renderHome();
+});
+$('combineBtn').addEventListener('click', () => { selecting = !selecting; selected.clear(); renderHome(); });
+
+// Merge the selected inspections into one. Each photo keeps its original
+// inspection's name as its site, so the report stays grouped by property.
+async function combine() {
+  const list = (await all('insp')).filter(i => selected.has(i.id)).sort((a, b) => a.created - b.created);
+  if (list.length < 2) return;
+  const name = await ask(`Combine ${list.length} inspections into one? Photos are moved into the new inspection and grouped by site; the separate inspections are removed.\n\nName for the combined inspection:`,
+    {input: list.map(i => i.name).join(' + ').slice(0, 80), ok: 'Combine'});
+  if (!name) return;
+  const merged = {id: uid(), name, inspector: list.find(i => i.inspector)?.inspector || '', created: list[0].created};
+  await put('insp', merged);
+  for (const src of list) {
+    for (const it of await itemsOf(src.id)) { it.site = siteOf(it, src); it.inspId = merged.id; await put('items', it); }
+    await del('insp', src.id);
+  }
+  selecting = false; selected.clear();
+  toast('Inspections combined');
+  openInsp(merged.id);
+}
+$('back').addEventListener('click', () => { selecting = false; selected.clear(); renderHome(); });
 
 /* ---------- dictation ---------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -361,16 +420,22 @@ function reportText(items) {
   const lines = [`${cur.name} — Inspection ${fmtDate(cur.created)}`];
   if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
   lines.push('');
-  items.forEach((it, n) => {
+  const groups = groupBySite(items), multi = groups.length > 1;
+  let n = -1;
+  for (const g of groups) {
+  if (multi) lines.push(`=== ${g.site} (${g.items.length}) ===`, '');
+  g.items.forEach(it => {
+    n++;
     lines.push(`#${n + 1}${it.unit ? ' — ' + it.unit : ''} — ${fmtTime(it.created)}`);
     lines.push(`Location: ${it.address || coordText(it) || 'not recorded'}`);
     if (it.lat != null) lines.push(`Map: https://maps.apple.com/?ll=${it.lat.toFixed(6)},${it.lon.toFixed(6)}`);
     lines.push(`Issue: ${it.note || '(none)'}`);
     lines.push('');
   });
+  }
   return lines.join('\n');
 }
-const sortedItems = async () => (await itemsOf(cur.id)).sort((a, b) => a.created - b.created);
+const sortedItems = async () => groupBySite((await itemsOf(cur.id)).sort((a, b) => a.created - b.created)).flatMap(g => g.items);
 
 $('mShare').addEventListener('click', async () => {
   const items = await sortedItems();
@@ -392,10 +457,22 @@ $('mCopy').addEventListener('click', async () => {
 });
 $('mPrint').addEventListener('click', () => { $('menuDlg').close(); setTimeout(() => window.print(), 300); });
 $('mLib').addEventListener('click', () => { $('menuDlg').close(); $('lib').value = ''; $('lib').click(); });
+$('mSite').addEventListener('click', async () => {
+  $('menuDlg').close();
+  const s = await ask('Name of the next site. New photos will be filed under it.', {input: '', ok: 'Start site'});
+  if (!s) return;
+  try { localStorage.setItem('site:' + cur.id, s); } catch {}
+  toast('New photos go to ' + s);
+});
 $('mRename').addEventListener('click', async () => {
   $('menuDlg').close();
   const n = await ask('Rename inspection', {input: cur.name, ok: 'Save'});
-  if (n) { cur.name = n; await put('insp', cur); $('title').textContent = n; renderItems(); }
+  if (!n) return;
+  const old = cur.name;
+  // Photos filed under the old name follow the rename.
+  for (const it of await itemsOf(cur.id)) if (it.site === old) { it.site = n; await put('items', it); }
+  try { if (localStorage.getItem('site:' + cur.id) === old) localStorage.setItem('site:' + cur.id, n); } catch {}
+  cur.name = n; await put('insp', cur); $('title').textContent = n; renderItems();
 });
 $('mDelete').addEventListener('click', async () => {
   $('menuDlg').close();
