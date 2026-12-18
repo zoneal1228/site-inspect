@@ -222,12 +222,13 @@ async function renderHome() {
     $('selComb').disabled = selected.size < 2;
   }
   $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap inspections to select them, then Delete or Combine.</p>` : '') + (list.length ? list.map(i => `
+    <div class="sw" data-id="${esc(i.id)}">${selecting ? '' : `<div class="sw-acts" aria-hidden="true"><button class="pdf" data-sw="pdf" tabindex="-1">Share PDF</button><button class="del" data-sw="del" tabindex="-1">Delete</button></div>`}
     <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
       ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
       ${coverOf(i)?.img ? `<img class="cover" src="${esc(coverOf(i).img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
       <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
       <span class="n">${count(i.id)}</span>
-    </button>`).join('')
+    </button></div>`).join('')
     : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
 }
 
@@ -502,14 +503,60 @@ addEventListener('keydown', e => {
   if (!$('viewDlg').open || !/Arrow(Left|Right)/.test(e.key)) return;
   const s = $('slides'); s.scrollBy({left: (e.key === 'ArrowRight' ? 1 : -1) * s.clientWidth, behavior: 'smooth'});
 });
-$('inspList').addEventListener('click', e => {
+$('inspList').addEventListener('click', async e => {
+  const act = e.target.closest('[data-sw]');
+  if (act) {
+    const id = act.closest('.sw').dataset.id, insp = await get('insp', id);
+    closeSwipe();
+    if (!insp) return;
+    if (act.dataset.sw === 'pdf') return sharePdf(insp, await itemsOf(id));
+    if (await ask(`Delete "${insp.name}" and all its photos?`, {ok: 'Delete'})) { await deleteInspections([insp]); renderHome(); }
+    return;
+  }
   const b = e.target.closest('.insp'); if (!b) return;
+  if (swipeJustEnded) return;
+  if (openSwipe) return closeSwipe();
   if (!selecting) return openInsp(b.dataset.id);
   const id = b.dataset.id;
   selected.has(id) ? selected.delete(id) : selected.add(id);
   renderHome();
 });
 $('combineBtn').addEventListener('click', () => { selecting = !selecting; selected.clear(); renderHome(); });
+
+/* ---------- swipe left on an inspection: Share PDF / Delete ---------- */
+const SW_OPEN = 184;
+let openSwipe = null, swipeJustEnded = false, drag = null;
+function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; }
+function closeSwipe() { if (openSwipe) setSwipe(openSwipe, 0); openSwipe = null; }
+$('inspList').addEventListener('pointerdown', e => {
+  const sw = e.target.closest('.sw'); if (!sw || selecting || e.target.closest('.sw-acts')) return;
+  if (openSwipe && openSwipe !== sw) closeSwipe();
+  drag = {sw, x0: e.clientX, y0: e.clientY, base: openSwipe === sw ? -SW_OPEN : 0, dx: 0, on: false, id: e.pointerId};
+});
+$('inspList').addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }  // vertical scroll
+    if (Math.abs(dx) < 8) return;
+    drag.on = true; drag.sw.classList.add('dragging');
+    try { drag.sw.setPointerCapture(e.pointerId); } catch {}
+  }
+  drag.dx = dx;
+  setSwipe(drag.sw, Math.max(-SW_OPEN - 30, Math.min(0, drag.base + dx)));
+});
+function endDrag() {
+  if (!drag) return;
+  const {sw, on, base, dx} = drag; drag = null;
+  if (!on) return;
+  sw.classList.remove('dragging');
+  const x = base + dx;
+  if (x < -SW_OPEN / 2.5) { setSwipe(sw, -SW_OPEN); openSwipe = sw; } else { setSwipe(sw, 0); if (openSwipe === sw) openSwipe = null; }
+  swipeJustEnded = true; setTimeout(() => { swipeJustEnded = false; }, 350);
+}
+$('inspList').addEventListener('pointerup', endDrag);
+$('inspList').addEventListener('pointercancel', endDrag);
+document.addEventListener('pointerdown', e => { if (openSwipe && !openSwipe.contains(e.target)) closeSwipe(); }, true);
 $('selComb').addEventListener('click', () => combine());
 $('selDel').addEventListener('click', async () => {
   const list = (await all('insp')).filter(i => selected.has(i.id));
@@ -626,6 +673,11 @@ async function reportItems() {
   const num = new Map(all.map((it, i) => [it.id, i + 1]));
   return {items: filter ? all.filter(it => inCat(it, filter)) : all, num};
 }
+$('mPdf').addEventListener('click', async () => {
+  $('menuDlg').close();
+  const {items} = await reportItems();
+  sharePdf(cur, items, CATS.find(f => f.k === filter)?.label);
+});
 $('mShare').addEventListener('click', async () => {
   const {items, num} = await reportItems();
   if (!items.length) return toast('No photos to share yet');
@@ -637,12 +689,7 @@ $('mShare').addEventListener('click', async () => {
     for (const [i, p] of ps.entries())
       files.push(new File([await stamped(it, cur, p, ps.length > 1 ? `photo ${i + 1} of ${ps.length}` : '')], ps.length > 1 ? `${base}${'abcdefghijklmnopqrstuvwxyz'[i] || '_' + (i + 1)}.jpg` : base + '.jpg', {type: 'image/jpeg'}));
   }
-  const data = {title: cur.name + ' inspection', text: reportText(items, num), files};
-  try {
-    if (navigator.canShare?.(data)) await navigator.share(data);
-    else if (navigator.share) await navigator.share({title: data.title, text: data.text});
-    else toast('Sharing not supported on this browser');
-  } catch (err) { if (err.name !== 'AbortError') toast('Share failed: ' + err.message); }
+  await shareFiles({title: cur.name + ' inspection', text: reportText(items, num), files});
 });
 $('mCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText((({items, num}) => reportText(items, num))(await reportItems())); toast('Notes copied'); }
@@ -673,6 +720,139 @@ $('mDelete').addEventListener('click', async () => {
   await deleteInspections([cur]);
   renderHome();
 });
+
+/* ---------- PDF report ---------- */
+let jspdfP;
+const loadJsPDF = () => jspdfP ??= new Promise((res, rej) => {
+  if (window.jspdf) return res(window.jspdf);
+  const s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js';
+  s.onload = () => res(window.jspdf); s.onerror = () => { jspdfP = null; rej(new Error('PDF tool failed to load')); };
+  document.head.appendChild(s);
+});
+// Photo as a smaller JPEG data URL with its size, to keep the PDF email-friendly.
+async function pdfImage(blob, max = 1000) {
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return {url: c.toDataURL('image/jpeg', 0.72), w: c.width, h: c.height};
+}
+async function urlOf(path) {
+  const b = await (await fetch(path)).blob();
+  return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+}
+
+async function buildPdf(insp, items, filterLabel) {
+  const {jsPDF} = await loadJsPDF();
+  const doc = new jsPDF({unit: 'pt', format: 'letter'});
+  const W = 612, H = 792, M = 40, CW = W - M * 2, BOTTOM = H - 48;
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const ink = () => doc.setTextColor(22, 19, 15), mute = () => doc.setTextColor(93, 90, 85);
+  const sorted = [...items].sort((a, b) => a.created - b.created);
+  const groups = new Map();
+  for (const it of sorted) { const k = siteOf(it, insp); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+  const ordered = [...groups.values()].flat(), num = new Map(ordered.map((it, i) => [it.id, i + 1]));
+  const multi = groups.size > 1;
+  let y = M;
+  const pill = (label, color, x, yy, size = 8) => {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(size);
+    const w = doc.getTextWidth(label.toUpperCase()) + 10;
+    doc.setFillColor(...hex(color)); doc.roundedRect(x, yy - size, w, size + 6, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.text(label.toUpperCase(), x + 5, yy);
+    return x + w + 5;
+  };
+  const newPage = () => { doc.addPage(); y = M; };
+
+  // Cover header
+  try { doc.addImage(await urlOf('logo-dark.jpg'), 'JPEG', M, y, 90, 22); } catch {}
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); mute();
+  doc.text('Property inspection report', W - M, y + 14, {align: 'right'});
+  y += 44;
+  doc.setDrawColor(47, 74, 102); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 26;
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(20); ink();
+  for (const l of doc.splitTextToSize(insp.name + (filterLabel ? ` (${filterLabel} only)` : ''), CW)) { doc.text(l, M, y); y += 24; }
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); mute();
+  doc.text([fmtDate(insp.created), insp.inspector && 'Inspector: ' + insp.inspector, `${ordered.length} issue${ordered.length === 1 ? '' : 's'}`, multi && `${groups.size} sites`].filter(Boolean).join('   ·   '), M, y);
+  y += 20;
+  let px = M;
+  for (const c of CATS) { const n = ordered.filter(it => inCat(it, c.k)).length; if (n) px = pill(`${c.label}: ${n}`, c.color, px, y + 2, 9); }
+  y += 26;
+
+  for (const [site, list] of groups) {
+    if (multi || propOf(site)) {
+      if (y + 60 > BOTTOM) newPage();
+      doc.setFillColor(238, 236, 232); doc.rect(M, y, CW, propOf(site) ? 36 : 24, 'F');
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(13); ink(); doc.text(`${site}  (${list.length})`, M + 10, y + 16);
+      if (propOf(site)) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute(); doc.text(propOf(site).address, M + 10, y + 29); }
+      y += (propOf(site) ? 36 : 24) + 14;
+    }
+    for (const it of list) {
+      const photos = await Promise.all(photosOf(it).map(p => pdfImage(p)));
+      const PW = 210, main = photos[0], mh = Math.min(158, PW * main.h / main.w), mw = mh * main.w / main.h;
+      const extras = photos.slice(1), TW = 46, TH = 36, perRow = 4;
+      const leftH = mh + (extras.length ? Math.ceil(extras.length / perRow) * (TH + 4) + 4 : 0);
+      const TX = M + PW + 16, TWD = CW - PW - 16;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+      const noteLines = doc.splitTextToSize(it.note || 'No notes', TWD);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
+      const addrLines = doc.splitTextToSize(it.address || coordText(it) || 'No location recorded', TWD);
+      const rightH = 18 + 14 + addrLines.length * 12 + 6 + noteLines.length * 13;
+      const blockH = Math.max(leftH, rightH) + 18;
+      if (y + Math.min(blockH, BOTTOM - M) > BOTTOM) newPage();
+      const top = y;
+      doc.addImage(main.url, 'JPEG', M + (PW - mw) / 2, top, mw, mh);
+      extras.forEach((p, i) => {
+        const r = Math.floor(i / perRow), c = i % perRow, s = Math.min(TW / p.w, TH / p.h);
+        doc.addImage(p.url, 'JPEG', M + c * (TW + 4) + (TW - p.w * s) / 2, top + mh + 4 + r * (TH + 4) + (TH - p.h * s) / 2, p.w * s, p.h * s);
+      });
+      let ty = top + 10;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(12); ink();
+      const tag = `#${num.get(it.id)}`; doc.text(tag, TX, ty);
+      let bx = TX + doc.getTextWidth(tag) + 8;
+      for (const c of catsOf(it)) bx = pill(c.label, c.color, bx, ty - 1);
+      ty += 16;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute();
+      doc.text([it.unit, fmtTime(it.created), photos.length > 1 && `${photos.length} photos`].filter(Boolean).join('  ·  '), TX, ty); ty += 14;
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); ink();
+      for (const l of addrLines) { doc.text(l, TX, ty); ty += 12; }
+      ty += 6;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
+      for (const l of noteLines) { if (ty > BOTTOM) { newPage(); ty = y + 10; } doc.text(l, TX, ty); ty += 13; }
+      y = Math.max(top + leftH, ty) + 12;
+      doc.setDrawColor(216, 212, 205); doc.setLineWidth(0.5); doc.line(M, y - 6, W - M, y - 6);
+      y += 6;
+    }
+  }
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); mute();
+    doc.text(`McKinley  ·  ${insp.name}  ·  ${fmtDate(insp.created)}`, M, H - 24);
+    doc.text(`Page ${i} of ${pages}`, W - M, H - 24, {align: 'right'});
+  }
+  return doc.output('blob');
+}
+
+// Share a file. iOS only allows sharing right after a tap, so if building the
+// file took too long, offer a button that shares it with a fresh tap.
+async function shareFiles(data) {
+  try {
+    if (navigator.canShare?.(data)) await navigator.share(data);
+    else if (navigator.share) await navigator.share({title: data.title, text: data.text});
+    else toast('Sharing not supported on this browser');
+  } catch (err) {
+    if (err.name === 'NotAllowedError') toast('Report ready', 20000, {label: 'Share', run: () => shareFiles(data)});
+    else if (err.name !== 'AbortError') toast('Share failed: ' + err.message);
+  }
+}
+async function sharePdf(insp, items, filterLabel) {
+  if (!items.length) return toast('No issues to put in a report yet');
+  toast('Building PDF…', 2500);
+  try {
+    const blob = await buildPdf(insp, items, filterLabel);
+    const name = `${insp.name.replace(/[^\w-]+/g, '_').slice(0, 50)}_inspection_${(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(insp.created))}.pdf`;
+    await shareFiles({title: `${insp.name} inspection report`, text: `McKinley inspection report: ${insp.name} (${fmtDate(insp.created)})`, files: [new File([blob], name, {type: 'application/pdf'})]});
+  } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
+}
 
 /* ---------- backfill addresses that failed while offline ---------- */
 async function backfill() {

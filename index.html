@@ -52,6 +52,13 @@ button:disabled{opacity:.45}
 .insp img.cover{width:64px;height:48px;object-fit:cover;border-radius:8px;flex:none;background:var(--bg)}
 .site-addr{display:block;font-size:13px;font-weight:400;color:var(--mute);margin-top:2px}
 .plogo{height:26px;filter:invert(1);margin-bottom:8px}
+.sw{position:relative;margin-bottom:12px;border-radius:14px;overflow:hidden;background:var(--line)}
+.sw .card{margin:0;position:relative;z-index:1;touch-action:pan-y;transition:transform .22s ease;will-change:transform}
+.sw.dragging .card{transition:none}
+.sw-acts{position:absolute;top:0;right:0;bottom:0;display:flex}
+.sw-acts button{width:92px;border:0;border-radius:0;min-height:0;height:100%;color:#fff;font-size:15px;line-height:1.2;padding:6px}
+.sw-acts .pdf{background:#2f4a66}.sw-acts .del{background:#c4161c}
+@media (prefers-reduced-motion:reduce){.sw .card{transition:none}}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
 .item{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:start}
 .item img{width:132px;height:132px;object-fit:cover;border-radius:10px;background:var(--bg);display:block}
@@ -137,7 +144,7 @@ button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
   <section id="home">
     <h2 class="page-h">Inspections</h2>
     <div id="inspList"></div>
-    <p class="hint noprint" id="storageHint">Photos are saved on this iPhone only. Use Report › Share to send them off the phone.</p>
+    <p class="hint noprint" id="storageHint">Swipe left on an inspection to share it as a PDF or delete it. Photos are saved on this iPhone only, so share reports to keep a copy.</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -224,7 +231,8 @@ button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
   <div class="sheet">
     <h2>Report</h2>
     <div style="display:grid;gap:10px">
-      <button id="mShare" class="primary">Share photos + notes</button>
+      <button id="mPdf" class="primary">Share PDF report</button>
+      <button id="mShare">Share photos + notes</button>
       <button id="mPrint">Print / Save as PDF</button>
       <button id="mCopy">Copy notes as text</button>
       <button id="mLib">Add photos from library</button>
