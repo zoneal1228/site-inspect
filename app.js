@@ -112,7 +112,7 @@ async function stamped(it, insp) {
   const head = [it.address || coordText(it) || 'No location', [it.unit, fmtTime(it.created)].filter(Boolean).join(' · ')];
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   const noteLines = it.note ? wrap(x, it.note, W - pad * 2).slice(0, 6) : [];
-  const fl = flagsOf(it);
+  const fl = catsOf(it);
   const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length + (fl.length ? 1 : 0));
   c.width = W; c.height = bmp.height + band;
   x.drawImage(bmp, 0, 0);
@@ -139,6 +139,11 @@ async function stamped(it, insp) {
 }
 const FLAGS = [{k: 'life', label: 'Life Safety', color: '#c4161c'}, {k: 'vendor', label: 'Vendor Needed', color: '#1f5fbf'}];
 const flagsOf = it => FLAGS.filter(f => it.flags?.includes(f.k));
+// An issue with neither flag is a Standard issue.
+const STD = {k: 'std', label: 'Standard', color: '#6b6761'};
+const CATS = [...FLAGS, STD];
+const catsOf = it => flagsOf(it).length ? flagsOf(it) : [STD];
+const inCat = (it, k) => k === 'std' ? !flagsOf(it).length : !!it.flags?.includes(k);
 const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
@@ -217,16 +222,16 @@ async function renderItems() {
   urls.clear();
   curSites = groupBySite(allItems).map(g => g.site);
   const num = new Map(allItems.map((it, i) => [it.id, i + 1]));
-  const counts = Object.fromEntries(FLAGS.map(f => [f.k, allItems.filter(it => it.flags?.includes(f.k)).length]));
+  const counts = Object.fromEntries(CATS.map(f => [f.k, allItems.filter(it => inCat(it, f.k)).length]));
   if (filter && !counts[filter]) filter = '';
-  const fLabel = FLAGS.find(f => f.k === filter)?.label;
+  const fLabel = CATS.find(f => f.k === filter)?.label;
   $('filters').innerHTML = FLAGS.some(f => counts[f.k]) ? [`<button data-f="" aria-pressed="${!filter}">All ${allItems.length}</button>`,
-    ...FLAGS.filter(f => counts[f.k]).map(f => `<button data-f="${f.k}" aria-pressed="${filter === f.k}">${f.label} ${counts[f.k]}</button>`)].join('') : '';
-  const items = filter ? allItems.filter(it => it.flags?.includes(filter)) : allItems;
+    ...CATS.filter(f => counts[f.k]).map(f => `<button data-f="${f.k}" aria-pressed="${filter === f.k}">${f.label} ${counts[f.k]}</button>`)].join('') : '';
+  const items = filter ? allItems.filter(it => inCat(it, filter)) : allItems;
   const groups = groupBySite(items);
   $('rTitle').textContent = cur.name + (fLabel ? ' — ' + fLabel : '');
   $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`
-    + FLAGS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('');
+    + CATS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('');
   let n;
   const multi = curSites.length > 1;
   $('itemList').innerHTML = items.length ? groups.map(g => (multi ? `<h2 class="site-h">${esc(g.site)} <small>${g.items.length} item${g.items.length === 1 ? '' : 's'}</small></h2>` : '') + g.items.map(it => {
@@ -240,7 +245,7 @@ async function renderItems() {
       <div>
         ${addr}
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
-        ${flagsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
+        ${catsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
         <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
         <div class="actions"><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>
       </div>
@@ -445,10 +450,10 @@ $('menuBtn').addEventListener('click', () => $('menuDlg').showModal());
 $('mClose').addEventListener('click', () => $('menuDlg').close());
 
 function reportText(items, num) {
-  const fLabel = FLAGS.find(f => f.k === filter)?.label;
+  const fLabel = CATS.find(f => f.k === filter)?.label;
   const lines = [`${cur.name} — Inspection ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
   if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
-  const sum = FLAGS.map(f => [f, items.filter(it => it.flags?.includes(f.k)).length]).filter(([, c]) => c);
+  const sum = CATS.map(f => [f, items.filter(it => inCat(it, f.k)).length]).filter(([, c]) => c);
   if (sum.length) lines.push(sum.map(([f, c]) => `${f.label}: ${c}`).join(' · '));
   lines.push('');
   const groups = groupBySite(items), multi = groups.length > 1;
@@ -460,7 +465,7 @@ function reportText(items, num) {
     lines.push(`#${n + 1}${it.unit ? ' — ' + it.unit : ''} — ${fmtTime(it.created)}`);
     lines.push(`Location: ${it.address || coordText(it) || 'not recorded'}`);
     if (it.lat != null) lines.push(`Map: https://maps.apple.com/?ll=${it.lat.toFixed(6)},${it.lon.toFixed(6)}`);
-    if (flagsOf(it).length) lines.push(`Flags: ${flagsOf(it).map(f => f.label.toUpperCase()).join(', ')}`);
+    lines.push(`Category: ${catsOf(it).map(f => f.label.toUpperCase()).join(', ')}`);
     lines.push(`Issue: ${it.note || '(none)'}`);
     lines.push('');
   });
@@ -473,7 +478,7 @@ const sortedItems = async () => groupBySite((await itemsOf(cur.id)).sort((a, b) 
 async function reportItems() {
   const all = await sortedItems();
   const num = new Map(all.map((it, i) => [it.id, i + 1]));
-  return {items: filter ? all.filter(it => it.flags?.includes(filter)) : all, num};
+  return {items: filter ? all.filter(it => inCat(it, filter)) : all, num};
 }
 $('mShare').addEventListener('click', async () => {
   const {items, num} = await reportItems();

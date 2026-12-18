@@ -53,7 +53,7 @@ button:disabled{opacity:.45}
 .flag.life[aria-pressed=true]{background:#c4161c;border-color:#c4161c}
 .flag.vendor[aria-pressed=true]{background:#1f5fbf;border-color:#1f5fbf}
 .badge{display:inline-block;border-radius:6px;padding:1px 8px;font-size:12px;font-weight:800;color:#fff;margin:4px 6px 0 0}
-.badge.life{background:#c4161c}.badge.vendor{background:#1f5fbf}
+.badge.life{background:#c4161c}.badge.std{background:#6b6761}.badge.vendor{background:#1f5fbf}
 .card.item.life{border-left:6px solid #c4161c}
 .filters{display:flex;gap:8px;overflow-x:auto;margin:0 0 12px;padding-bottom:2px}
 .filters button{flex:none;min-height:38px;padding:6px 14px;font-size:14px;border-radius:20px}
@@ -151,6 +151,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <button type="button" class="flag life" data-flag="life" aria-pressed="false">Life Safety</button>
       <button type="button" class="flag vendor" data-flag="vendor" aria-pressed="false">Vendor Needed</button>
     </div>
+    <div class="hint">Optional. Leave both off for a standard issue.</div>
     <label for="note">Issue</label>
     <textarea id="note" placeholder="Describe the issue — tap the mic, or the mic on your keyboard"></textarea>
     <button type="button" id="micBtn" class="mic" style="width:100%;margin-top:8px">🎤 Dictate</button>
