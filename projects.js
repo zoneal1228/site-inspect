@@ -1,8 +1,8 @@
-// McKinley Projects — a running list of open projects with dated updates and photos,
+// Projects tab — a running list of open projects with dated updates and photos,
 // for quick reference on calls. Everything is stored on this device (IndexedDB).
 'use strict';
 {
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById('pj-' + id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const fmtTime = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
@@ -79,7 +79,7 @@ function ask(text, ok = 'OK') {
 }
 function segValue(el) { return el.querySelector('[aria-pressed=true]')?.dataset.s; }
 function segSet(el, v) { el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === v)); }
-for (const seg of document.querySelectorAll('.seg')) seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { segSet(seg, b.dataset.s); seg.dispatchEvent(new Event('change')); } });
+for (const seg of document.querySelectorAll('.pj .seg')) seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { segSet(seg, b.dataset.s); seg.dispatchEvent(new Event('change')); } });
 
 /* ---------- state ---------- */
 let cur = null;               // open project
@@ -152,7 +152,7 @@ async function renderDetail() {
       <span class="prop">${esc(p.property || '')}${prop ? ` · ${esc(prop.address)}` : ''}</span></div>
     <div class="nextc"><b>Next step:</b> ${p.nextStep ? esc(p.nextStep) : '<span style="color:var(--mute)">None set</span>'}</div>
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
-    <div class="actions"><button id="dEdit">Edit</button><button id="dPdf">Share PDF</button></div>
+    <div class="actions"><button id="pj-dEdit">Edit</button><button id="pj-dPdf">Share PDF</button></div>
     <div style="margin-top:10px;font-size:13px;color:var(--mute)">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
   $('dEdit').onclick = () => openProjDlg(cur);
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
@@ -301,7 +301,7 @@ $('pdfForm').addEventListener('submit', async e => {
 let jspdfP;
 const loadJsPDF = () => jspdfP ??= new Promise((res, rej) => {
   if (window.jspdf) return res(window.jspdf);
-  const s = document.createElement('script'); s.src = '../vendor/jspdf.umd.min.js';
+  const s = document.createElement('script'); s.src = 'vendor/jspdf.umd.min.js';
   s.onload = () => res(window.jspdf); s.onerror = () => { jspdfP = null; rej(new Error('PDF tool failed to load')); };
   document.head.appendChild(s);
 });
@@ -341,7 +341,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
   const sorted = [...projects].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.priority - a.priority) || (b.updated - a.updated));
 
   // Cover header
-  try { doc.addImage(await dataUrl('../logo-dark.jpg'), 'JPEG', M, y, 90, 22); } catch {}
+  try { doc.addImage(await dataUrl('logo-dark.jpg'), 'JPEG', M, y, 90, 22); } catch {}
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); mute();
   doc.text('Project status report', W - M, y + 14, {align: 'right'});
   y += 44;
@@ -452,8 +452,22 @@ async function exportPdf(projects, opts) {
   } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
 }
 
+/* ---------- switching between Inspections and Projects ---------- */
+// Both halves share the page; only one is visible. The last one used opens next time,
+// unless the link points at an inspection (#id).
+function switchApp(name) {
+  document.getElementById('inspApp').classList.toggle('hidden', name !== 'insp');
+  document.getElementById('projApp').classList.toggle('hidden', name !== 'proj');
+  document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.app === name));
+  try { localStorage.setItem('app', name); } catch {}
+  scrollTo(0, 0);
+  if (name === 'proj') renderHome();
+}
+document.addEventListener('click', e => { const b = e.target.closest('.tabs button'); if (b) switchApp(b.dataset.app); });
+
 /* ---------- start ---------- */
 show('home');
-renderHome();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+let start = 'insp';
+try { start = localStorage.getItem('app') || 'insp'; } catch {}
+switchApp(location.hash.length > 1 ? 'insp' : start);
 }
