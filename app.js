@@ -104,6 +104,7 @@ function wrap(ctx, text, maxW) {
 }
 
 // Burn address, unit, time and note into a copy of the photo for sharing.
+const logoImg = new Image(); logoImg.src = 'logo-white.png';
 const photosOf = it => [it.photo, ...(it.more || [])];
 async function stamped(it, insp, blob = it.photo, part = '') {
   const bmp = await createImageBitmap(blob);
@@ -114,10 +115,10 @@ async function stamped(it, insp, blob = it.photo, part = '') {
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   const noteLines = it.note ? wrap(x, it.note, W - pad * 2).slice(0, 6) : [];
   const fl = catsOf(it);
-  const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length + (fl.length ? 1 : 0));
+  const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length + (fl.length ? 1 : 0) + (logoImg.naturalWidth ? 1 : 0));
   c.width = W; c.height = bmp.height + band;
   x.drawImage(bmp, 0, 0);
-  x.fillStyle = '#1d2b24'; x.fillRect(0, bmp.height, W, band);
+  x.fillStyle = '#2f4a66'; x.fillRect(0, bmp.height, W, band);
   x.fillStyle = '#fff'; x.textBaseline = 'top';
   let y = bmp.height + pad;
   if (fl.length) {
@@ -133,9 +134,10 @@ async function stamped(it, insp, blob = it.photo, part = '') {
   x.font = `700 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   x.fillText(head[0], pad, y, W - pad * 2); y += lh;
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
-  x.fillStyle = '#cfe0d6'; x.fillText(head[1] + ' · ' + siteOf(it, insp), pad, y, W - pad * 2); y += lh;
+  x.fillStyle = '#d3deea'; x.fillText(head[1] + ' · ' + siteOf(it, insp), pad, y, W - pad * 2); y += lh;
   x.fillStyle = '#fff';
   for (const l of noteLines) { x.fillText(l, pad, y, W - pad * 2); y += lh; }
+  if (logoImg.naturalWidth) { const h = fs * 0.95; x.drawImage(logoImg, W - pad - logoImg.naturalWidth * h / logoImg.naturalHeight, y + (lh - h) / 2, logoImg.naturalWidth * h / logoImg.naturalHeight, h); }
   return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
 }
 const FLAGS = [{k: 'life', label: 'Life Safety', color: '#c4161c'}, {k: 'vendor', label: 'Vendor Needed', color: '#1f5fbf'}];
@@ -145,6 +147,20 @@ const STD = {k: 'std', label: 'Standard', color: '#6b6761'};
 const CATS = [...FLAGS, STD];
 const catsOf = it => flagsOf(it).length ? flagsOf(it) : [STD];
 const inCat = (it, k) => k === 'std' ? !flagsOf(it).length : !!it.flags?.includes(k);
+/* ---------- McKinley properties ---------- */
+const PROPS = window.MCK_PROPS || [];
+const propByName = new Map(PROPS.map(p => [p.name.toLowerCase(), p]));
+const propOf = name => propByName.get(String(name || '').trim().toLowerCase());
+function meters(aLat, aLon, bLat, bLon) {
+  const r = Math.PI / 180, dLat = (bLat - aLat) * r, dLon = (bLon - aLon) * r;
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(aLat * r) * Math.cos(bLat * r) * Math.sin(dLon / 2) ** 2;
+  return 12742000 * Math.asin(Math.sqrt(h));
+}
+// Properties within `radius` meters, nearest first. Communities sharing a leasing office share coordinates.
+const nearby = (lat, lon, radius) => PROPS.map(p => ({...p, d: meters(lat, lon, p.lat, p.lon)})).filter(p => p.d <= radius).sort((a, b) => a.d - b.d);
+const fmtDist = m => m < 160 ? Math.round(m * 3.281) + ' ft' : (m / 1609).toFixed(1) + ' mi';
+const chipsHtml = (list, label) => list.length ? `<span class="hint" style="margin:0">${label}</span>` + list.map(p => `<button type="button" data-name="${esc(p.name)}">${esc(p.name)} <small>${fmtDist(p.d)}</small></button>`).join('') : '';
+
 const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
@@ -177,7 +193,8 @@ function show(view) {
   $('combineBtn').classList.add('hidden');
   $('fab').disabled = false;
   $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
-  $('title').textContent = view === 'home' ? 'Site Inspect' : cur.name;
+  $('title').textContent = view === 'home' ? 'Inspections' : cur.name;
+  $('logo').classList.toggle('hidden', view !== 'home');
 }
 
 async function renderHome() {
@@ -186,6 +203,7 @@ async function renderHome() {
   const items = await all('items');
   const count = id => items.filter(i => i.inspId === id).length;
   const siteCount = i => new Set(items.filter(x => x.inspId === i.id).map(x => siteOf(x, i))).size;
+  const coverOf = i => propOf(i.name) || propOf(items.find(x => x.inspId === i.id && propOf(x.site))?.site);
   $('combineBtn').classList.toggle('hidden', list.length < 2);
   $('combineBtn').textContent = selecting ? 'Cancel' : 'Combine';
   if (selecting) {
@@ -195,6 +213,7 @@ async function renderHome() {
   $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap the inspections to combine into one report.</p>` : '') + (list.length ? list.map(i => `
     <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
       ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
+      ${coverOf(i)?.img ? `<img class="cover" src="${esc(coverOf(i).img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
       <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
       <span class="n">${count(i.id)}</span>
     </button>`).join('')
@@ -235,7 +254,7 @@ async function renderItems() {
     + CATS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('');
   let n;
   const multi = curSites.length > 1;
-  $('itemList').innerHTML = items.length ? groups.map(g => (multi ? `<h2 class="site-h">${esc(g.site)} <small>${g.items.length} item${g.items.length === 1 ? '' : 's'}</small></h2>` : '') + g.items.map(it => {
+  $('itemList').innerHTML = items.length ? groups.map(g => (multi ? `<h2 class="site-h"><span>${esc(g.site)} <small>${g.items.length} item${g.items.length === 1 ? '' : 's'}</small>${propOf(g.site) ? `<span class="site-addr">${esc(propOf(g.site).address)}</span>` : ''}</span></h2>` : '') + g.items.map(it => {
     n = num.get(it.id) - 1;
     const ph = photosOf(it).map(p => URL.createObjectURL(p)); urls.set(it.id, ph);
     const addr = it.address
@@ -261,11 +280,45 @@ async function renderItems() {
 /* ---------- new inspection ---------- */
 $('fab').addEventListener('click', () => {
   if (!cur && selecting) return combine();
-  if (!cur) { $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || ''; $('newDlg').showModal(); return; }
+  if (!cur) {
+    $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || '';
+    $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
+    $('newNear').innerHTML = PROPS.length ? '<span class="hint" style="margin:0">Finding nearby properties…</span>' : '';
+    $('newDlg').showModal();
+    locPromise = locate();
+    locPromise.then(f => {
+      if (!$('newDlg').open) return;
+      const near = nearby(f.lat, f.lon, 1500).slice(0, 4);
+      if (near.length && !$('newName').value) $('newName').value = near[0].name;
+      $('newNear').innerHTML = chipsHtml(near, 'Nearby:') || '<span class="hint" style="margin:0">No McKinley property nearby. Type a name.</span>';
+    }, () => { $('newNear').innerHTML = ''; });
+    return;
+  }
   locPromise = locate(); locPromise.catch(() => {}); // start GPS while the camera opens
   $('cam').value = ''; $('cam').click();
 });
 $('newCancel').addEventListener('click', () => $('newDlg').close());
+$('newNear').addEventListener('click', e => { const b = e.target.closest('[data-name]'); if (b) $('newName').value = b.dataset.name; });
+$('siteNear').addEventListener('click', e => {
+  const b = e.target.closest('[data-name]'); if (!b) return;
+  $('site').value = b.dataset.name; $('site').dataset.touched = '1'; $('siteNear').innerHTML = '';
+});
+$('site').addEventListener('input', e => { e.target.dataset.touched = '1'; });
+
+// After a GPS fix: file the photo under the nearest McKinley property, or offer it.
+function suggestSite(it, f) {
+  if (editing !== it) return;
+  const near = nearby(f.lat, f.lon, 400).slice(0, 4), el = $('site');
+  if (!near.length) { $('siteNear').innerHTML = ''; return; }
+  const current = el.value.trim();
+  const others = near.filter(p => p.name.toLowerCase() !== current.toLowerCase());
+  if (others.length === near.length && !propOf(current) && !el.dataset.touched) {
+    el.value = near[0].name;  // site wasn't a McKinley property yet: use the nearest one
+    $('siteNear').innerHTML = chipsHtml(near.slice(1), 'Also nearby:');
+  } else {
+    $('siteNear').innerHTML = chipsHtml(others, others.length === near.length ? 'You\'re near:' : 'Also here:');
+  }
+}
 $('newForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('newName').value.trim(); if (!name) return;
@@ -339,16 +392,22 @@ async function resolveLocation(it, fresh = false) {
     const f = await locPromise;
     if (editing !== it) return;
     Object.assign(it, {lat: f.lat, lon: f.lon, acc: f.acc});
+    if (it.isNew) suggestSite(it, f);
     setLoc('', 'Looking up address…', `${coordText(it)} · ±${f.acc} m`);
     try {
       const a = await reverseGeocode(f.lat, f.lon);
       if (editing !== it) return;
-      it.address = a;
+      it.address = a; delete it.addrSrc;
       if (!$('addrEdit').dataset.touched) $('addrEdit').value = a;
       setLoc('ok', a, `GPS ±${f.acc} m`);
     } catch {
       if (editing !== it) return;
-      setLoc('bad', 'Address lookup failed — saved GPS, will retry later', coordText(it));
+      const p = nearby(it.lat, it.lon, 300)[0];
+      if (p) {  // offline: use the property's address until the street lookup can run
+        it.address = p.address; it.addrSrc = 'property';
+        if (!$('addrEdit').dataset.touched) $('addrEdit').value = p.address;
+        setLoc('ok', p.address, 'Property address · exact street address will fill in when online');
+      } else setLoc('bad', 'Address lookup failed — saved GPS, will retry later', coordText(it));
     }
   } catch (err) {
     if (editing !== it) return;
@@ -363,7 +422,8 @@ function openEditor() {
   $('note').value = it.note; $('unit').value = it.unit;
   for (const b of document.querySelectorAll('.flag')) b.setAttribute('aria-pressed', String(!!it.flags?.includes(b.dataset.flag)));
   $('site').value = siteOf(it, cur);
-  $('siteList').innerHTML = curSites.map(x => `<option value="${esc(x)}">`).join('');
+  $('siteList').innerHTML = [...new Set([...curSites, ...PROPS.map(p => p.name)])].map(x => `<option value="${esc(x)}">`).join('');
+  $('siteNear').innerHTML = ''; delete $('site').dataset.touched;
   $('addrEdit').value = it.address; delete $('addrEdit').dataset.touched;
   if (!it.isNew) {
     if (it.address) setLoc('ok', it.address, it.acc ? `GPS ±${it.acc} m` : '');
@@ -498,7 +558,7 @@ $('mClose').addEventListener('click', () => $('menuDlg').close());
 
 function reportText(items, num) {
   const fLabel = CATS.find(f => f.k === filter)?.label;
-  const lines = [`${cur.name} — Inspection ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
+  const lines = [`McKinley — ${cur.name} — Inspection ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
   if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
   const sum = CATS.map(f => [f, items.filter(it => inCat(it, f.k)).length]).filter(([, c]) => c);
   if (sum.length) lines.push(sum.map(([f, c]) => `${f.label}: ${c}`).join(' · '));
@@ -506,7 +566,7 @@ function reportText(items, num) {
   const groups = groupBySite(items), multi = groups.length > 1;
   let n;
   for (const g of groups) {
-  if (multi) lines.push(`=== ${g.site} (${g.items.length}) ===`, '');
+  if (multi) lines.push(`=== ${g.site} (${g.items.length}) ===`, ...(propOf(g.site) ? [propOf(g.site).address] : []), '');
   g.items.forEach(it => {
     n = num.get(it.id) - 1;
     lines.push(`#${n + 1}${it.unit ? ' — ' + it.unit : ''} — ${fmtTime(it.created)}`);
@@ -580,10 +640,10 @@ $('mDelete').addEventListener('click', async () => {
 /* ---------- backfill addresses that failed while offline ---------- */
 async function backfill() {
   if (!navigator.onLine) return;
-  const pend = (await all('items')).filter(i => !i.address && i.lat != null);
+  const pend = (await all('items')).filter(i => (!i.address || i.addrSrc === 'property') && !i.manualAddr && i.lat != null);
   let changed = false;
   for (const it of pend) {
-    try { it.address = await reverseGeocode(it.lat, it.lon); await put('items', it); changed = true; } catch { break; }
+    try { it.address = await reverseGeocode(it.lat, it.lon); delete it.addrSrc; await put('items', it); changed = true; } catch { break; }
   }
   if (changed && cur) renderItems();
 }
