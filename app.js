@@ -165,8 +165,12 @@ const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
 /* ---------- UI helpers ---------- */
-function toast(msg, ms = 2600) {
+function toast(msg, ms = 2600, action) {
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button'); b.textContent = action.label;
+    b.onclick = () => { t.remove(); action.run(); }; t.appendChild(b);
+  }
   document.body.appendChild(t); setTimeout(() => t.remove(), ms);
 }
 function ask(text, {input = null, ok = 'OK'} = {}) {
@@ -182,7 +186,7 @@ let cur = null;            // current inspection
 const urls = new Map();    // item id -> object URL
 let curSites = [];         // site names in the open inspection, in walk order
 let filter = '';          // '' = all, or a flag key
-let selecting = false;     // home screen: picking inspections to combine
+let selecting = false;     // home screen: picking inspections to delete or combine
 const selected = new Set();
 
 function show(view) {
@@ -191,6 +195,7 @@ function show(view) {
   $('back').classList.toggle('hidden', view === 'home');
   $('menuBtn').classList.toggle('hidden', view === 'home');
   $('combineBtn').classList.add('hidden');
+  $('selBar').classList.add('hidden'); $('fab').classList.remove('hidden');
   $('fab').disabled = false;
   $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
   $('title').textContent = view === 'home' ? 'Inspections' : cur.name;
@@ -204,13 +209,18 @@ async function renderHome() {
   const count = id => items.filter(i => i.inspId === id).length;
   const siteCount = i => new Set(items.filter(x => x.inspId === i.id).map(x => siteOf(x, i))).size;
   const coverOf = i => propOf(i.name) || propOf(items.find(x => x.inspId === i.id && propOf(x.site))?.site);
-  $('combineBtn').classList.toggle('hidden', list.length < 2);
-  $('combineBtn').textContent = selecting ? 'Cancel' : 'Combine';
+  if (!list.length) selecting = false;
+  $('combineBtn').classList.toggle('hidden', !list.length);
+  $('combineBtn').textContent = selecting ? 'Cancel' : 'Select';
+  $('fab').classList.toggle('hidden', selecting);
+  $('selBar').classList.toggle('hidden', !selecting);
   if (selecting) {
-    $('fab').textContent = selected.size < 2 ? 'Select 2 or more to combine' : `Combine ${selected.size} inspections`;
-    $('fab').disabled = selected.size < 2;
+    $('selDel').textContent = selected.size ? `Delete ${selected.size}` : 'Delete';
+    $('selDel').disabled = !selected.size;
+    $('selComb').textContent = selected.size > 1 ? `Combine ${selected.size}` : 'Combine';
+    $('selComb').disabled = selected.size < 2;
   }
-  $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap the inspections to combine into one report.</p>` : '') + (list.length ? list.map(i => `
+  $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap inspections to select them, then Delete or Combine.</p>` : '') + (list.length ? list.map(i => `
     <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
       ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
       ${coverOf(i)?.img ? `<img class="cover" src="${esc(coverOf(i).img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
@@ -279,7 +289,6 @@ async function renderItems() {
 
 /* ---------- new inspection ---------- */
 $('fab').addEventListener('click', () => {
-  if (!cur && selecting) return combine();
   if (!cur) {
     $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || '';
     $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
@@ -473,7 +482,10 @@ $('itemList').addEventListener('click', async e => {
   const id = b.closest('.item').dataset.id;
   const it = await get('items', id); if (!it) return;
   if (b.dataset.act === 'del') {
-    if (await ask('Delete this issue, its photos and notes?', {ok: 'Delete'})) { await del('items', id); renderItems(); }
+    if (await ask('Delete this issue, its photos and notes?', {ok: 'Delete'})) {
+      await del('items', id); renderItems();
+      toast('Issue deleted', 8000, {label: 'Undo', run: async () => { await put('items', it); if (cur?.id === it.inspId) renderItems(); }});
+    }
   } else { editing = it; openEditor(); }
 });
 function openViewer(srcs, start) {
@@ -497,6 +509,31 @@ $('inspList').addEventListener('click', e => {
   renderHome();
 });
 $('combineBtn').addEventListener('click', () => { selecting = !selecting; selected.clear(); renderHome(); });
+$('selComb').addEventListener('click', () => combine());
+$('selDel').addEventListener('click', async () => {
+  const list = (await all('insp')).filter(i => selected.has(i.id));
+  if (!list.length) return;
+  const n = list.length;
+  if (!await ask(n === 1 ? `Delete "${list[0].name}" and all its photos?` : `Delete these ${n} inspections and all their photos?`, {ok: 'Delete'})) return;
+  await deleteInspections(list);
+  selecting = false; selected.clear();
+  renderHome();
+});
+
+// Delete inspections with their photos; an Undo button puts them back for a few seconds.
+async function deleteInspections(list) {
+  const saved = [];
+  for (const i of list) {
+    const items = await itemsOf(i.id);
+    saved.push({i, items});
+    for (const it of items) await del('items', it.id);
+    await del('insp', i.id);
+  }
+  toast(list.length === 1 ? `Deleted "${list[0].name}"` : `Deleted ${list.length} inspections`, 8000, {label: 'Undo', run: async () => {
+    for (const {i, items} of saved) { await put('insp', i); for (const it of items) await put('items', it); }
+    toast('Restored'); if (!cur) renderHome();
+  }});
+}
 
 // Merge the selected inspections into one. Each photo keeps its original
 // inspection's name as its site, so the report stays grouped by property.
@@ -631,9 +668,8 @@ $('mRename').addEventListener('click', async () => {
 });
 $('mDelete').addEventListener('click', async () => {
   $('menuDlg').close();
-  if (!await ask(`Delete "${cur.name}" and all its photos? This can't be undone.`, {ok: 'Delete'})) return;
-  for (const it of await itemsOf(cur.id)) await del('items', it.id);
-  await del('insp', cur.id);
+  if (!await ask(`Delete "${cur.name}" and all its photos?`, {ok: 'Delete'})) return;
+  await deleteInspections([cur]);
   renderHome();
 });
 

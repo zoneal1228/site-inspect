@@ -100,13 +100,17 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 @keyframes pulse{50%{opacity:.75}}
 @media (prefers-reduced-motion:reduce){.mic.on{animation:none}}
 .hint{font-size:13px;color:var(--mute);margin-top:6px}
-.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 90px);background:#111;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:15px;max-width:90vw}
+.selbar{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);max-width:788px;margin:0 auto;display:flex;gap:10px;z-index:6}
+.selbar button{flex:1;min-height:60px;font-size:18px;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
+.toast button{margin-left:12px;min-height:34px;padding:4px 12px;background:#fff;color:#111;border:0}
+.toast{display:flex;align-items:center;gap:4px;white-space:nowrap;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 90px);background:#111;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:15px;max-width:90vw}
 .hidden{display:none!important}
 .report-head{display:none}
 @media print{
   .thumbs{width:auto;flex-wrap:wrap}
   .item .thumbs img{width:105px;height:105px}
-  header.top,.fab,.actions,.noprint{display:none!important}
+  header.top,.fab,.selbar,.actions,.noprint{display:none!important}
   body{background:#fff;color:#000}
   main{padding:0;max-width:none}
   .report-head{display:block;margin-bottom:12px}
@@ -122,7 +126,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <img id="logo" class="logo" src="logo-white.png" alt="McKinley">
   <h1 id="title">Inspections</h1>
   <button id="menuBtn" class="ghost hidden">Report</button>
-  <button id="combineBtn" class="ghost hidden">Combine</button>
+  <button id="combineBtn" class="ghost hidden">Select</button>
 </header>
 
 <main>
@@ -143,6 +147,10 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 </main>
 
 <button id="fab" class="primary fab">+ New inspection</button>
+<div id="selBar" class="selbar hidden">
+  <button id="selDel" class="danger">Delete</button>
+  <button id="selComb" class="primary">Combine</button>
+</div>
 <input id="cam" type="file" accept="image/*" capture="environment" class="hidden">
 <input id="lib" type="file" accept="image/*" multiple class="hidden">
 
@@ -217,7 +225,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <button id="mLib">Add photos from library</button>
       <button id="mSite">Start next site</button>
       <button id="mRename">Rename inspection</button>
-      <button id="mDelete" style="color:var(--accent)">Delete inspection</button>
+      <button id="mDelete" class="danger">Delete inspection</button>
       <button id="mClose">Close</button>
     </div>
   </div>
