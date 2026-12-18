@@ -1,0 +1,459 @@
+// McKinley Projects — a running list of open projects with dated updates and photos,
+// for quick reference on calls. Everything is stored on this device (IndexedDB).
+'use strict';
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmtTime = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
+const fmtDate = t => new Date(t).toLocaleDateString([], {month:'short', day:'numeric', year:'numeric'});
+const ago = t => {
+  const d = Math.floor((Date.now() - t) / 864e5);
+  return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : fmtDate(t);
+};
+const STATUS = {active: 'Active', hold: 'On hold', done: 'Done'};
+const PROPS = window.MCK_PROPS || [];
+const propOf = name => PROPS.find(p => p.name.toLowerCase() === String(name || '').trim().toLowerCase());
+
+/* ---------- storage ---------- */
+let dbp;
+function db() {
+  return dbp ??= new Promise((res, rej) => {
+    const r = indexedDB.open('mck-projects', 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore('projects', {keyPath: 'id'});
+      d.createObjectStore('updates', {keyPath: 'id'}).createIndex('proj', 'projectId');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode), s = t.objectStore(store);
+    let out; const r = fn(s);
+    if (r) r.onsuccess = () => { out = r.result; };
+    t.oncomplete = () => res(out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+const put = (store, v) => tx(store, 'readwrite', s => s.put(v));
+const del = (store, k) => tx(store, 'readwrite', s => s.delete(k));
+const get = (store, k) => tx(store, 'readonly', s => s.get(k));
+const all = store => tx(store, 'readonly', s => s.getAll());
+const updatesOf = id => tx('updates', 'readonly', s => s.index('proj').getAll(id)).then(l => l.sort((a, b) => b.created - a.created));
+navigator.storage?.persist?.().catch(() => {});
+
+/* ---------- photos ---------- */
+async function shrink(file, max = 1800) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, {imageOrientation: 'from-image'}); }
+  catch { bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
+}
+const urlCache = new WeakMap();
+const urlFor = blob => { let u = urlCache.get(blob); if (!u) { u = URL.createObjectURL(blob); urlCache.set(blob, u); } return u; };
+
+/* ---------- UI helpers ---------- */
+function toast(msg, ms = 2600, action) {
+  document.querySelectorAll('.toast').forEach(t => t.remove());
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  if (action) {
+    const b = document.createElement('button'); b.textContent = action.label;
+    b.onclick = () => { t.remove(); action.run(); }; t.appendChild(b);
+  }
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+function ask(text, ok = 'OK') {
+  const d = $('askDlg');
+  $('askText').textContent = text; $('askYes').textContent = ok;
+  d.returnValue = ''; d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes'), {once: true}));
+}
+function segValue(el) { return el.querySelector('[aria-pressed=true]')?.dataset.s; }
+function segSet(el, v) { el.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === v)); }
+for (const seg of document.querySelectorAll('.seg')) seg.addEventListener('click', e => { const b = e.target.closest('button'); if (b) { segSet(seg, b.dataset.s); seg.dispatchEvent(new Event('change')); } });
+
+/* ---------- state ---------- */
+let cur = null;               // open project
+let filter = 'open';          // open | active | hold | done | all
+let query = '';
+const FILTERS = [['open', 'Open'], ['active', 'Active'], ['hold', 'On hold'], ['done', 'Done'], ['all', 'All']];
+const inFilter = (p, f) => f === 'all' || (f === 'open' ? p.status !== 'done' : p.status === f);
+
+function show(view) {
+  const home = view === 'home';
+  $('home').classList.toggle('hidden', !home);
+  $('detail').classList.toggle('hidden', home);
+  $('back').classList.toggle('hidden', home);
+  $('menuBtn').classList.toggle('hidden', home);
+  $('pdfBtn').classList.toggle('hidden', !home);
+  $('logo').classList.toggle('hidden', !home);
+  $('title').classList.toggle('hidden', home);
+  $('title').textContent = home ? '' : cur.name;
+  $('fab').textContent = home ? '+ New project' : '+ Add update';
+  scrollTo(0, 0);
+}
+
+/* ---------- home ---------- */
+async function lastUpdates() {
+  const map = new Map();
+  for (const u of await all('updates')) { const m = map.get(u.projectId); if (!m || u.created > m.created) map.set(u.projectId, u); }
+  return map;
+}
+async function renderHome() {
+  const projects = await all('projects'), last = await lastUpdates();
+  const counts = Object.fromEntries(FILTERS.map(([k]) => [k, projects.filter(p => inFilter(p, k)).length]));
+  $('filters').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l} <small>${counts[k]}</small></button>`).join('');
+  const q = query.toLowerCase();
+  const list = projects.filter(p => inFilter(p, filter))
+    .filter(p => !q || [p.name, p.property, p.nextStep, p.desc, last.get(p.id)?.text].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
+  if (!projects.length) {
+    $('list').innerHTML = `<div class="empty"><p style="font-size:18px;font-weight:600;color:var(--ink)">No projects yet</p><p>Tap <b>+ New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
+    return;
+  }
+  if (!list.length) { $('list').innerHTML = `<div class="empty">Nothing matches.</div>`; return; }
+  $('list').innerHTML = list.map(p => {
+    const u = last.get(p.id), pic = u?.photos?.[0];
+    return `<button class="card proj" data-id="${p.id}">
+      <div class="t"><b>${esc(p.name)}</b>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span></div>
+      ${p.property ? `<span class="prop">${esc(p.property)}</span>` : ''}
+      ${u?.text ? `<div class="last">${esc(u.text)}</div>` : ''}
+      ${p.nextStep ? `<div class="next"><b>Next:</b> ${esc(p.nextStep)}</div>` : ''}
+      <div class="meta">${pic ? `<img src="${urlFor(pic)}" alt="">` : ''}<span>Updated ${ago(p.updated)}</span></div>
+    </button>`;
+  }).join('');
+}
+$('filters').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; renderHome(); } });
+$('search').addEventListener('input', e => { query = e.target.value.trim(); renderHome(); });
+$('list').addEventListener('click', e => { const b = e.target.closest('.proj'); if (b) openProject(b.dataset.id); });
+
+/* ---------- project detail ---------- */
+async function openProject(id) {
+  cur = await get('projects', id);
+  if (!cur) return;
+  show('detail');
+  await renderDetail();
+  history.pushState({p: id}, '');
+}
+async function renderDetail() {
+  const p = cur, prop = propOf(p.property), ups = await updatesOf(p.id);
+  $('title').textContent = p.name;
+  $('summary').innerHTML = `
+    <div class="row1"><span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
+      <span class="prop">${esc(p.property || '')}${prop ? ` · ${esc(prop.address)}` : ''}</span></div>
+    <div class="nextc"><b>Next step:</b> ${p.nextStep ? esc(p.nextStep) : '<span style="color:var(--mute)">None set</span>'}</div>
+    ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
+    <div class="actions"><button id="dEdit">Edit</button><button id="dPdf">Share PDF</button></div>
+    <div style="margin-top:10px;font-size:13px;color:var(--mute)">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
+  $('dEdit').onclick = () => openProjDlg(cur);
+  $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
+  $('updH').textContent = ups.length ? `Updates (${ups.length})` : 'Updates';
+  $('updates').innerHTML = ups.length ? ups.map(u => `
+    <div class="card upd" data-id="${u.id}">
+      <div class="when">${fmtTime(u.created)}</div>
+      ${u.text ? `<div class="txt">${esc(u.text)}</div>` : ''}
+      ${u.photos?.length ? `<div class="pics">${u.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Photo ${i + 1}">`).join('')}</div>` : ''}
+      <div class="actions"><button data-act="edit">Edit</button><button data-act="del" class="danger">Delete</button></div>
+    </div>`).join('') : `<div class="empty">No updates yet. Tap <b>+ Add update</b> to log progress or add photos.</div>`;
+  $('updates').onclick = async e => {
+    const card = e.target.closest('.upd'); if (!card) return;
+    const u = ups.find(x => x.id === card.dataset.id);
+    if (e.target.matches('img')) return openViewer(u.photos, +e.target.dataset.i);
+    const act = e.target.closest('button')?.dataset.act;
+    if (act === 'edit') openUpdDlg(u);
+    if (act === 'del' && await ask('Delete this update and its photos?', 'Delete')) {
+      await del('updates', u.id); renderDetail();
+      toast('Update deleted', 6000, {label: 'Undo', run: async () => { await put('updates', u); renderDetail(); }});
+    }
+  };
+}
+$('back').onclick = () => history.back();
+addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden')) { cur = null; show('home'); renderHome(); } });
+
+/* ---------- project dialog ---------- */
+$('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
+let editing = null;
+function openProjDlg(p) {
+  editing = p;
+  $('projH').textContent = p ? 'Edit project' : 'New project';
+  $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
+  $('pNext').value = p?.nextStep || ''; $('pDesc').value = p?.desc || '';
+  $('pPrio').checked = !!p?.priority; segSet($('pStatus'), p?.status || 'active');
+  $('projDlg').showModal();
+  if (!p) $('pName').focus();
+}
+$('projCancel').onclick = () => $('projDlg').close();
+$('projForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('pName').value.trim(); if (!name) return;
+  const typed = $('pProp').value.trim();
+  const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
+    name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
+    priority: $('pPrio').checked ? 1 : 0, nextStep: $('pNext').value.trim(), desc: $('pDesc').value.trim(), updated: Date.now(),
+  });
+  await put('projects', p);
+  $('projDlg').close();
+  if (editing) { cur = p; renderDetail(); } else openProject(p.id);
+});
+
+/* ---------- update dialog ---------- */
+let editUpd = null, photos = [];
+function drawStrip() {
+  $('uStrip').innerHTML = photos.map((b, i) => `<div class="th"><img src="${urlFor(b)}" alt="Photo ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
+}
+$('uStrip').onclick = e => { const b = e.target.closest('button'); if (b) { photos.splice(+b.dataset.i, 1); drawStrip(); } };
+function openUpdDlg(u) {
+  editUpd = u; photos = [...(u?.photos || [])];
+  $('updH2').textContent = u ? 'Edit update' : 'Add update';
+  $('uText').value = u?.text || ''; $('uNext').value = cur.nextStep || '';
+  drawStrip(); $('updDlg').showModal();
+}
+async function addFiles(files) {
+  if (!files.length) return;
+  $('updSave').disabled = true;
+  try { for (const f of files) photos.push(await shrink(f)); }
+  catch (err) { toast('Could not read a photo: ' + err.message); }
+  $('updSave').disabled = false; drawStrip();
+}
+$('uCam').onclick = () => $('camIn').click();
+$('uLib').onclick = () => $('libIn').click();
+for (const id of ['camIn', 'libIn']) $(id).addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+$('updCancel').onclick = () => $('updDlg').close();
+$('updForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const text = $('uText').value.trim();
+  if (!text && !photos.length) return toast('Add a note or a photo');
+  const u = Object.assign(editUpd || {id: uid(), projectId: cur.id, created: Date.now()}, {text, photos});
+  await put('updates', u);
+  cur.nextStep = $('uNext').value.trim(); cur.updated = Date.now();
+  await put('projects', cur);
+  $('updDlg').close(); renderDetail();
+});
+
+/* ---------- menu ---------- */
+$('menuBtn').onclick = () => { $('mDone').textContent = cur.status === 'done' ? '↩️ Reopen project' : '✅ Mark done'; $('menuDlg').showModal(); };
+$('mClose').onclick = () => $('menuDlg').close();
+$('mEdit').onclick = () => { $('menuDlg').close(); openProjDlg(cur); };
+$('mPdf').onclick = () => { $('menuDlg').close(); exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name}); };
+$('mDone').onclick = async () => {
+  $('menuDlg').close();
+  cur.status = cur.status === 'done' ? 'active' : 'done'; cur.updated = Date.now();
+  await put('projects', cur); renderDetail();
+};
+$('mDel').onclick = async () => {
+  $('menuDlg').close();
+  if (!await ask(`Delete "${cur.name}" with all its updates and photos?`, 'Delete')) return;
+  const p = cur, ups = await updatesOf(p.id);
+  for (const u of ups) await del('updates', u.id);
+  await del('projects', p.id);
+  history.back();
+  toast('Project deleted', 6000, {label: 'Undo', run: async () => { await put('projects', p); for (const u of ups) await put('updates', u); renderHome(); }});
+};
+
+$('fab').onclick = () => $('detail').classList.contains('hidden') ? openProjDlg(null) : openUpdDlg(null);
+
+/* ---------- photo viewer ---------- */
+let vList = [], vi = 0;
+function openViewer(list, i) { vList = list; vi = i; drawViewer(); $('viewDlg').showModal(); }
+function drawViewer() {
+  $('viewImg').src = urlFor(vList[vi]);
+  $('viewN').textContent = vList.length > 1 ? `${vi + 1} of ${vList.length}` : '';
+  $('viewPrev').classList.toggle('hidden', vList.length < 2); $('viewNext').classList.toggle('hidden', vList.length < 2);
+}
+$('viewPrev').onclick = () => { vi = (vi - 1 + vList.length) % vList.length; drawViewer(); };
+$('viewNext').onclick = () => { vi = (vi + 1) % vList.length; drawViewer(); };
+$('viewClose').onclick = () => $('viewDlg').close();
+let sx = null;
+$('viewDlg').addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, {passive: true});
+$('viewDlg').addEventListener('touchend', e => {
+  if (sx == null || vList.length < 2) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
+  if (Math.abs(dx) > 50) (dx < 0 ? $('viewNext') : $('viewPrev')).click();
+});
+
+/* ---------- PDF export ---------- */
+$('pdfBtn').onclick = () => { segSet($('xScope'), 'open'); countExport(); $('pdfDlg').showModal(); };
+$('pdfCancel').onclick = () => $('pdfDlg').close();
+async function exportSel() {
+  const scope = segValue($('xScope'));
+  return (await all('projects')).filter(p => inFilter(p, scope));
+}
+async function countExport() {
+  const n = (await exportSel()).length;
+  $('xCount').textContent = `${n} project${n === 1 ? '' : 's'}`;
+}
+$('xScope').addEventListener('change', countExport);
+$('pdfForm').addEventListener('submit', async e => {
+  e.preventDefault(); $('pdfDlg').close();
+  const scope = segValue($('xScope'));
+  exportPdf(await exportSel(), {sinceDays: +$('xSince').value, photos: $('xPhotos').checked,
+    title: {open: 'Open projects', active: 'Active projects', all: 'All projects'}[scope]});
+});
+
+let jspdfP;
+const loadJsPDF = () => jspdfP ??= new Promise((res, rej) => {
+  if (window.jspdf) return res(window.jspdf);
+  const s = document.createElement('script'); s.src = '../vendor/jspdf.umd.min.js';
+  s.onload = () => res(window.jspdf); s.onerror = () => { jspdfP = null; rej(new Error('PDF tool failed to load')); };
+  document.head.appendChild(s);
+});
+async function pdfImage(blob, max = 900) {
+  const bmp = await createImageBitmap(blob);
+  const k = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return {url: c.toDataURL('image/jpeg', 0.7), w: c.width, h: c.height};
+}
+async function dataUrl(path) {
+  const b = await (await fetch(path)).blob();
+  return new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(b); });
+}
+const ORDER = {active: 0, hold: 1, done: 2};
+const COLORS = {active: [47, 125, 79], hold: [183, 121, 31], done: [107, 103, 97], prio: [196, 22, 28]};
+
+async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
+  const {jsPDF} = await loadJsPDF();
+  const doc = new jsPDF({unit: 'pt', format: 'letter'});
+  const W = 612, H = 792, M = 40, CW = W - M * 2, BOTTOM = H - 50;
+  const ink = () => doc.setTextColor(22, 19, 15), mute = () => doc.setTextColor(93, 90, 85);
+  const since = sinceDays ? Date.now() - sinceDays * 864e5 : 0;
+  let y = M;
+  const need = h => { if (y + h > BOTTOM) { doc.addPage(); y = M; } };
+  const pill = (label, rgb, x, yy) => {
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(8);
+    const w = doc.getTextWidth(label) + 10;
+    doc.setFillColor(...rgb); doc.roundedRect(x, yy - 8, w, 13, 2, 2, 'F');
+    doc.setTextColor(255, 255, 255); doc.text(label, x + 5, yy + 1);
+    return x + w + 5;
+  };
+  const lines = (text, size, style = 'normal', color = ink, lh = size * 1.3, indent = 0) => {
+    doc.setFont('helvetica', style); doc.setFontSize(size); color();
+    for (const l of doc.splitTextToSize(text, CW - indent)) { need(lh); doc.text(l, M + indent, y + size); y += lh; }
+  };
+  const sorted = [...projects].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.priority - a.priority) || (b.updated - a.updated));
+
+  // Cover header
+  try { doc.addImage(await dataUrl('../logo-dark.jpg'), 'JPEG', M, y, 90, 22); } catch {}
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(9); mute();
+  doc.text('Project status report', W - M, y + 14, {align: 'right'});
+  y += 44;
+  doc.setDrawColor(47, 74, 102); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 14;
+  lines(title, 20, 'bold');
+  y += 2;
+  const counts = Object.keys(ORDER).map(s => [s, sorted.filter(p => p.status === s).length]).filter(([, n]) => n);
+  lines([fmtDate(Date.now()), `${sorted.length} project${sorted.length === 1 ? '' : 's'}`, ...counts.map(([s, n]) => `${STATUS[s]}: ${n}`),
+    sinceDays ? `Updates from the last ${sinceDays} days` : 'All updates'].join('   ·   '), 10, 'normal', mute);
+  y += 12;
+
+  // Summary table: one line per project
+  if (sorted.length > 1) {
+    lines('Summary', 13, 'bold'); y += 2;
+    for (const p of sorted) {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
+      const nxt = doc.splitTextToSize(p.nextStep ? 'Next: ' + p.nextStep : '', CW - 250);
+      const h = Math.max(16, nxt.length * 12 + 4);
+      need(h);
+      let x = pill(STATUS[p.status].toUpperCase(), COLORS[p.status], M, y + 10);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); ink();
+      const nm = doc.splitTextToSize(p.name + (p.priority ? '  (priority)' : ''), 250 - (x - M) - 6)[0];
+      doc.text(nm, x, y + 11);
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute();
+      nxt.forEach((l, i) => doc.text(l, M + 250, y + 11 + i * 12));
+      y += h;
+    }
+    y += 12;
+  }
+
+  for (const p of sorted) {
+    const ups = (await updatesOf(p.id)).filter(u => u.created >= since);
+    need(90);
+    doc.setFillColor(238, 236, 232);
+    const prop = propOf(p.property);
+    const boxH = prop || p.property ? 40 : 28;
+    doc.rect(M, y, CW, boxH, 'F');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(14); ink();
+    let x = M + 10;
+    const nameLine = doc.splitTextToSize(p.name, CW - 150)[0];
+    doc.text(nameLine, x, y + 18);
+    x = W - M - 10;
+    // pills on the right
+    const pills = [[STATUS[p.status].toUpperCase(), COLORS[p.status]]].concat(p.priority ? [['PRIORITY', COLORS.prio]] : []);
+    doc.setFontSize(8);
+    let px = x - pills.reduce((s, [l]) => s + doc.getTextWidth(l) + 15, 0) + 5;
+    for (const [l, c] of pills) px = pill(l, c, px, y + 15);
+    if (prop || p.property) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute(); doc.text([p.property, prop?.address].filter(Boolean).join('  ·  '), M + 10, y + 32); }
+    y += boxH + 8;
+    if (p.nextStep) { lines('Next step: ' + p.nextStep, 10.5, 'bold'); y += 2; }
+    if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
+    lines(`Started ${fmtDate(p.created)}  ·  Last updated ${fmtDate(p.updated)}`, 9, 'normal', mute);
+    y += 6;
+    if (!ups.length) { lines(sinceDays ? `No updates in the last ${sinceDays} days.` : 'No updates yet.', 10, 'italic', mute); }
+    for (const u of ups) {
+      need(40);
+      doc.setFillColor(217, 72, 28); doc.circle(M + 4, y + 7, 2.5, 'F');
+      lines(fmtTime(u.created), 9.5, 'bold', mute, 13, 14);
+      if (u.text) lines(u.text, 10.5, 'normal', ink, 13.5, 14);
+      if (withPhotos && u.photos?.length) {
+        const imgs = await Promise.all(u.photos.map(b => pdfImage(b)));
+        const S = 120, G = 8, per = Math.floor((CW - 14 + G) / (S + G));
+        for (let i = 0; i < imgs.length; i += per) {
+          y += 4; need(S);
+          imgs.slice(i, i + per).forEach((im, j) => {
+            const k = Math.min(S / im.w, S / im.h);
+            doc.addImage(im.url, 'JPEG', M + 14 + j * (S + G) + (S - im.w * k) / 2, y + (S - im.h * k) / 2, im.w * k, im.h * k);
+          });
+          y += S;
+        }
+      }
+      y += 10;
+    }
+    y += 6; need(10);
+    doc.setDrawColor(216, 212, 205); doc.setLineWidth(0.5); doc.line(M, y, W - M, y); y += 18;
+  }
+
+  const pages = doc.getNumberOfPages();
+  for (let i = 1; i <= pages; i++) {
+    doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); mute();
+    doc.text(`McKinley  ·  ${title}  ·  ${fmtDate(Date.now())}`, M, H - 24);
+    doc.text(`Page ${i} of ${pages}`, W - M, H - 24, {align: 'right'});
+  }
+  return doc.output('blob');
+}
+
+// iOS only allows sharing right after a tap; if building took too long, offer a button.
+async function shareFile(file, title) {
+  const data = {title, files: [file]};
+  try {
+    if (navigator.canShare?.(data)) return await navigator.share(data);
+  } catch (err) {
+    if (err.name === 'AbortError') return;
+    if (err.name === 'NotAllowedError') return toast('PDF ready', 20000, {label: 'Share', run: () => shareFile(file, title)});
+  }
+  // No share sheet (e.g. desktop): download it instead.
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+async function exportPdf(projects, opts) {
+  if (!projects.length) return toast('No projects to export');
+  toast('Building PDF…', 3000);
+  try {
+    const blob = await buildPdf(projects, opts);
+    const d = new Date(), stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    const name = `${opts.title.replace(/[^\w-]+/g, '_').slice(0, 50)}_${stamp}.pdf`;
+    await shareFile(new File([blob], name, {type: 'application/pdf'}), `McKinley ${opts.title}`);
+  } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
+}
+
+/* ---------- start ---------- */
+show('home');
+renderHome();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+}

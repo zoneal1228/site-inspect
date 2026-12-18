@@ -24,3 +24,17 @@ Data is stored only on the phone. Share or save a report to keep a copy elsewher
 1. Open the site's link in **Safari**.
 2. Tap **Share → Add to Home Screen**.
 3. Open it from the Home Screen and allow **Location** and **Camera** when asked.
+
+---
+
+# McKinley Projects (`projects/`)
+
+A second home-screen app: a running list of your open projects, to pull up on calls.
+
+- **+ New project**: name, McKinley property (pick from the list, which fills in its address), status (Active / On hold / Done), high-priority flag, next step and details.
+- **+ Add update**: a dated note (tap 🎤 on the keyboard to dictate) with any number of photos, from the camera or your library. You can change the next step at the same time.
+- Home shows each project's latest update and next step. Filter by Open / Active / On hold / Done, or search.
+- **PDF** (home screen) exports open, active or all projects, with updates from the last 7–90 days or all, with or without photos, and opens the share sheet (Mail, Messages, Files…). Each project's ••• menu can also share a PDF of just that project.
+- Works offline. Data is stored only on the phone.
+
+Install it the same way: open `…/projects/` in Safari, then **Share → Add to Home Screen**. It gets its own orange McKinley icon.
