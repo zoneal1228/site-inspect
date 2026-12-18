@@ -4,6 +4,7 @@
 {
 const $ = id => document.getElementById('pj-' + id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const fmtTime = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
 const fmtDate = t => new Date(t).toLocaleDateString([], {month:'short', day:'numeric', year:'numeric'});
@@ -98,7 +99,7 @@ function show(view) {
   $('logo').classList.toggle('hidden', !home);
   $('title').classList.toggle('hidden', home);
   $('title').textContent = home ? '' : cur.name;
-  $('fab').textContent = home ? '+ New project' : '+ Add update';
+  $('fab').innerHTML = home ? ic('plus') + 'New project' : ic('plus') + 'Add update';
   scrollTo(0, 0);
 }
 
@@ -117,7 +118,7 @@ async function renderHome() {
     .filter(p => !q || [p.name, p.property, p.nextStep, p.desc, last.get(p.id)?.text].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
   if (!projects.length) {
-    $('list').innerHTML = `<div class="empty"><p style="font-size:18px;font-weight:600;color:var(--ink)">No projects yet</p><p>Tap <b>+ New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
+    $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
     return;
   }
   if (!list.length) { $('list').innerHTML = `<div class="empty">Nothing matches.</div>`; return; }
@@ -149,11 +150,11 @@ async function renderDetail() {
   $('title').textContent = p.name;
   $('summary').innerHTML = `
     <div class="row1"><span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
-      <span class="prop">${esc(p.property || '')}${prop ? ` · ${esc(prop.address)}` : ''}</span></div>
+      </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}</div>` : ''}
     <div class="nextc"><b>Next step:</b> ${p.nextStep ? esc(p.nextStep) : '<span style="color:var(--mute)">None set</span>'}</div>
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
-    <div class="actions"><button id="pj-dEdit">Edit</button><button id="pj-dPdf">Share PDF</button></div>
-    <div style="margin-top:10px;font-size:13px;color:var(--mute)">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
+    <div class="actions"><button id="pj-dEdit">${ic('pencil')}Edit</button><button id="pj-dPdf">${ic('share')}Share PDF</button></div>
+    <div class="meta" style="margin-top:10px">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
   $('dEdit').onclick = () => openProjDlg(cur);
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
   $('updH').textContent = ups.length ? `Updates (${ups.length})` : 'Updates';
@@ -162,8 +163,8 @@ async function renderDetail() {
       <div class="when">${fmtTime(u.created)}</div>
       ${u.text ? `<div class="txt">${esc(u.text)}</div>` : ''}
       ${u.photos?.length ? `<div class="pics">${u.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Photo ${i + 1}">`).join('')}</div>` : ''}
-      <div class="actions"><button data-act="edit">Edit</button><button data-act="del" class="danger">Delete</button></div>
-    </div>`).join('') : `<div class="empty">No updates yet. Tap <b>+ Add update</b> to log progress or add photos.</div>`;
+      <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
+    </div>`).join('') : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No updates yet</p><p>Tap <b>Add update</b> to log progress or add photos.</p></div>`;
   $('updates').onclick = async e => {
     const card = e.target.closest('.upd'); if (!card) return;
     const u = ups.find(x => x.id === card.dataset.id);
@@ -240,7 +241,7 @@ $('updForm').addEventListener('submit', async e => {
 });
 
 /* ---------- menu ---------- */
-$('menuBtn').onclick = () => { $('mDone').textContent = cur.status === 'done' ? '↩️ Reopen project' : '✅ Mark done'; $('menuDlg').showModal(); };
+$('menuBtn').onclick = () => { $('mDone').querySelector('span').textContent = cur.status === 'done' ? 'Reopen project' : 'Mark done'; $('menuDlg').showModal(); };
 $('mClose').onclick = () => $('menuDlg').close();
 $('mEdit').onclick = () => { $('menuDlg').close(); openProjDlg(cur); };
 $('mPdf').onclick = () => { $('menuDlg').close(); exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name}); };

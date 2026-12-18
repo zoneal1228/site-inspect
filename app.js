@@ -161,11 +161,19 @@ const nearby = (lat, lon, radius) => PROPS.map(p => ({...p, d: meters(lat, lon, 
 const fmtDist = m => m < 160 ? Math.round(m * 3.281) + ' ft' : (m / 1609).toFixed(1) + ' mi';
 const chipsHtml = (list, label) => list.length ? `<span class="hint" style="margin:0">${label}</span>` + list.map(p => `<button type="button" data-name="${esc(p.name)}">${esc(p.name)} <small>${fmtDist(p.d)}</small></button>`).join('') : '';
 
+const TITLE_PRESETS = ['Fireplace inspection', 'Annual unit inspection', 'Move-out inspection', 'Life safety inspection', 'Exterior & grounds', 'Pool & amenities'];
+const fullName = insp => insp.title ? `${insp.name} — ${insp.title}` : insp.name;
+const fileSafe = s => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
+function recentTitles() { try { return JSON.parse(localStorage.getItem('titles') || '[]'); } catch { return []; } }
+function rememberTitle(t) { if (!t) return; try { localStorage.setItem('titles', JSON.stringify([t, ...recentTitles().filter(x => x.toLowerCase() !== t.toLowerCase())].slice(0, 12))); } catch {} }
+
 const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
 /* ---------- UI helpers ---------- */
+const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 function toast(msg, ms = 2600, action) {
+  document.querySelectorAll('.toast').forEach(x => x.remove());  // one message at a time
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   if (action) {
     const b = document.createElement('button'); b.textContent = action.label;
@@ -175,7 +183,7 @@ function toast(msg, ms = 2600, action) {
 }
 function ask(text, {input = null, ok = 'OK'} = {}) {
   const d = $('askDlg'), inp = $('askInput');
-  $('askText').textContent = text; $('askYes').textContent = ok;
+  $('askText').textContent = text; $('askYes').textContent = ok; $('askYes').className = /^(Delete|Remove)/.test(ok) ? 'danger' : 'primary';
   inp.classList.toggle('hidden', input === null); inp.value = input ?? '';
   d.returnValue = ''; d.showModal(); if (input !== null) inp.focus();
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes' ? (input !== null ? inp.value.trim() : true) : null), {once: true}));
@@ -197,7 +205,7 @@ function show(view) {
   $('combineBtn').classList.add('hidden');
   $('selBar').classList.add('hidden'); $('fab').classList.remove('hidden');
   $('fab').disabled = false;
-  $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
+  $('fab').innerHTML = view === 'home' ? ic('plus') + 'New inspection' : ic('camera') + 'Add photo';
   $('title').textContent = view === 'home' ? '' : cur.name;
   $('title').classList.toggle('hidden', view === 'home');
   $('logo').classList.toggle('hidden', view !== 'home');
@@ -207,6 +215,7 @@ async function renderHome() {
   cur = null; show('home'); history.replaceState(null, '', location.pathname);
   const list = (await all('insp')).sort((a, b) => b.created - a.created);
   const items = await all('items');
+  showBackupInfo(list.length);
   const count = id => items.filter(i => i.inspId === id).length;
   const siteCount = i => new Set(items.filter(x => x.inspId === i.id).map(x => siteOf(x, i))).size;
   const coverOf = i => propOf(i.name) || propOf(items.find(x => x.inspId === i.id && propOf(x.site))?.site);
@@ -222,14 +231,14 @@ async function renderHome() {
     $('selComb').disabled = selected.size < 2;
   }
   $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap inspections to select them, then Delete or Combine.</p>` : '') + (list.length ? list.map(i => `
-    <div class="sw" data-id="${esc(i.id)}">${selecting ? '' : `<div class="sw-acts" aria-hidden="true"><button class="pdf" data-sw="pdf" tabindex="-1">Share PDF</button><button class="del" data-sw="del" tabindex="-1">Delete</button></div>`}
+    <div class="sw" data-id="${esc(i.id)}">${selecting ? '' : `<div class="sw-acts" aria-hidden="true"><button class="pdf" data-sw="pdf" tabindex="-1">${ic('doc')}Share PDF</button><button class="del" data-sw="del" tabindex="-1">${ic('trash')}Delete</button></div>`}
     <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
-      ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
+      ${selecting ? `<span class="check">${selected.has(i.id) ? ic('check') : ''}</span>` : ''}
       ${coverOf(i)?.img ? `<img class="cover" src="${esc(coverOf(i).img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
-      <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
-      <span class="n">${count(i.id)}</span>
+      <span><b>${esc(i.name)}</b>${i.title ? `<span class="ttl">${esc(i.title)}</span>` : ''}<small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
+      <span class="n">${count(i.id)}</span>${selecting ? '' : ic('chev-r').replace('class="ic"', 'class="ic chev"')}
     </button></div>`).join('')
-    : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
+    : `<div class="empty"><div class="eic">${ic('building')}</div><p>No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
 }
 
 async function openInsp(id) {
@@ -262,6 +271,9 @@ async function renderItems() {
   const items = filter ? allItems.filter(it => inCat(it, filter)) : allItems;
   const groups = groupBySite(items);
   $('rTitle').textContent = cur.name + (fLabel ? ' — ' + fLabel : '');
+  $('rSub').textContent = cur.title || '';
+  $('inspSub').innerHTML = `<b>${esc(cur.title || 'No title')}</b><span>${esc(fmtDate(cur.created))}${cur.inspector ? ' · ' + esc(cur.inspector) : ''}</span>`;
+  $('inspSub').querySelector('b').style.color = cur.title ? '' : 'var(--mute)';
   $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`
     + CATS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('');
   let n;
@@ -282,17 +294,19 @@ async function renderItems() {
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
         ${catsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
         <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
-        <div class="actions"><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>
+        <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
       </div>
     </div>`;
   }).join('')).join('')
-    : `<div class="empty"><p style="font-size:18px;font-weight:600">No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;
+    : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;
 }
 
 /* ---------- new inspection ---------- */
 $('fab').addEventListener('click', () => {
   if (!cur) {
     $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || '';
+    openTitleFields('');
+    $('newHead').textContent = 'New inspection'; $('newSave').textContent = 'Start'; delete $('newDlg').dataset.edit;
     $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
     $('newNear').innerHTML = PROPS.length ? '<span class="hint" style="margin:0">Finding nearby properties…</span>' : '';
     $('newDlg').showModal();
@@ -309,6 +323,13 @@ $('fab').addEventListener('click', () => {
   $('cam').value = ''; $('cam').click();
 });
 $('newCancel').addEventListener('click', () => $('newDlg').close());
+function openTitleFields(value) {
+  $('newTitle').value = value;
+  const opts = [...new Set([...recentTitles(), ...TITLE_PRESETS])];
+  $('titleList').innerHTML = opts.map(t => `<option value="${esc(t)}">`).join('');
+  $('titleChips').innerHTML = opts.slice(0, 4).map(t => `<button type="button" data-title="${esc(t)}">${esc(t)}</button>`).join('');
+}
+$('titleChips').addEventListener('click', e => { const b = e.target.closest('[data-title]'); if (b) $('newTitle').value = b.dataset.title; });
 $('newNear').addEventListener('click', e => { const b = e.target.closest('[data-name]'); if (b) $('newName').value = b.dataset.name; });
 $('siteNear').addEventListener('click', e => {
   const b = e.target.closest('[data-name]'); if (!b) return;
@@ -333,9 +354,19 @@ function suggestSite(it, f) {
 $('newForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('newName').value.trim(); if (!name) return;
-  const inspector = $('newInspector').value.trim();
+  const inspector = $('newInspector').value.trim(), title = $('newTitle').value.trim();
   try { localStorage.setItem('inspector', inspector); } catch {}
-  const insp = {id: uid(), name, inspector, created: Date.now()};
+  rememberTitle(title);
+  if ($('newDlg').dataset.edit) {  // editing the open inspection
+    const old = cur.name;
+    if (name !== old) {  // photos filed under the old name follow the rename
+      for (const it of await itemsOf(cur.id)) if (it.site === old) { it.site = name; await put('items', it); }
+      try { if (localStorage.getItem('site:' + cur.id) === old) localStorage.setItem('site:' + cur.id, name); } catch {}
+    }
+    Object.assign(cur, {name, title, inspector}); await put('insp', cur);
+    $('newDlg').close(); $('title').textContent = name; renderItems(); return;
+  }
+  const insp = {id: uid(), name, title, inspector, created: Date.now()};
   await put('insp', insp);
   $('newDlg').close();
   openInsp(insp.id);
@@ -591,7 +622,8 @@ async function combine() {
   const name = await ask(`Combine ${list.length} inspections into one? Photos are moved into the new inspection and grouped by site; the separate inspections are removed.\n\nName for the combined inspection:`,
     {input: list.map(i => i.name).join(' + ').slice(0, 80), ok: 'Combine'});
   if (!name) return;
-  const merged = {id: uid(), name, inspector: list.find(i => i.inspector)?.inspector || '', created: list[0].created};
+  const titles = [...new Set(list.map(i => i.title || ''))];
+  const merged = {id: uid(), name, title: titles.length === 1 ? titles[0] : '', inspector: list.find(i => i.inspector)?.inspector || '', created: list[0].created};
   await put('insp', merged);
   for (const src of list) {
     for (const it of await itemsOf(src.id)) { it.site = siteOf(it, src); it.inspId = merged.id; await put('items', it); }
@@ -629,11 +661,11 @@ $('micBtn').addEventListener('click', () => {
       ? 'Microphone blocked here. Use the 🎤 on your keyboard instead.'
       : 'Dictation stopped (' + ev.error + '). Tap to try again, or use the keyboard 🎤.';
   };
-  rec.onend = () => { rec = null; $('micBtn').classList.remove('on'); $('micBtn').textContent = '🎤 Dictate'; ta.value = ta.value.trim(); };
+  rec.onend = () => { rec = null; $('micBtn').classList.remove('on'); $('micBtn').innerHTML = ic('mic') + 'Dictate'; ta.value = ta.value.trim(); };
   try {
     rec.start();
     $('micHint').textContent = '';
-    $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Stop dictating';
+    $('micBtn').classList.add('on'); $('micBtn').innerHTML = ic('stop') + 'Stop dictating';
   } catch { rec = null; $('micHint').textContent = 'Dictation unavailable. Use the 🎤 on your keyboard.'; }
 });
 
@@ -643,7 +675,7 @@ $('mClose').addEventListener('click', () => $('menuDlg').close());
 
 function reportText(items, num) {
   const fLabel = CATS.find(f => f.k === filter)?.label;
-  const lines = [`McKinley — ${cur.name} — Inspection ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
+  const lines = [`McKinley — ${cur.name} — ${cur.title || 'Inspection'} — ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
   if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
   const sum = CATS.map(f => [f, items.filter(it => inCat(it, f.k)).length]).filter(([, c]) => c);
   if (sum.length) lines.push(sum.map(([f, c]) => `${f.label}: ${c}`).join(' · '));
@@ -682,14 +714,14 @@ $('mShare').addEventListener('click', async () => {
   const {items, num} = await reportItems();
   if (!items.length) return toast('No photos to share yet');
   toast('Preparing photos…', 1500);
-  const safe = cur.name.replace(/[^\w-]+/g, '_').slice(0, 40);
+  const safe = fileSafe(cur.name + (cur.title ? ' ' + cur.title : '')).slice(0, 60);
   const files = [];
   for (const it of items) {
     const ps = photosOf(it), base = `${safe}_${String(num.get(it.id)).padStart(2, '0')}`;
     for (const [i, p] of ps.entries())
       files.push(new File([await stamped(it, cur, p, ps.length > 1 ? `photo ${i + 1} of ${ps.length}` : '')], ps.length > 1 ? `${base}${'abcdefghijklmnopqrstuvwxyz'[i] || '_' + (i + 1)}.jpg` : base + '.jpg', {type: 'image/jpeg'}));
   }
-  await shareFiles({title: cur.name + ' inspection', text: reportText(items, num), files});
+  await shareFiles({title: fullName(cur), text: reportText(items, num), files});
 });
 $('mCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText((({items, num}) => reportText(items, num))(await reportItems())); toast('Notes copied'); }
@@ -706,13 +738,12 @@ $('mSite').addEventListener('click', async () => {
 });
 $('mRename').addEventListener('click', async () => {
   $('menuDlg').close();
-  const n = await ask('Rename inspection', {input: cur.name, ok: 'Save'});
-  if (!n) return;
-  const old = cur.name;
-  // Photos filed under the old name follow the rename.
-  for (const it of await itemsOf(cur.id)) if (it.site === old) { it.site = n; await put('items', it); }
-  try { if (localStorage.getItem('site:' + cur.id) === old) localStorage.setItem('site:' + cur.id, n); } catch {}
-  cur.name = n; await put('insp', cur); $('title').textContent = n; renderItems();
+  $('newName').value = cur.name; $('newInspector').value = cur.inspector || '';
+  $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
+  $('newNear').innerHTML = '';
+  openTitleFields(cur.title || '');
+  $('newHead').textContent = 'Edit inspection'; $('newSave').textContent = 'Save'; $('newDlg').dataset.edit = cur.id;
+  $('newDlg').showModal();
 });
 $('mDelete').addEventListener('click', async () => {
   $('menuDlg').close();
@@ -771,6 +802,7 @@ async function buildPdf(insp, items, filterLabel) {
   doc.setDrawColor(47, 74, 102); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 26;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(20); ink();
   for (const l of doc.splitTextToSize(insp.name + (filterLabel ? ` (${filterLabel} only)` : ''), CW)) { doc.text(l, M, y); y += 24; }
+  if (insp.title) { doc.setFontSize(14); doc.setTextColor(47, 74, 102); for (const l of doc.splitTextToSize(insp.title, CW)) { doc.text(l, M, y - 2); y += 18; } y += 2; }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); mute();
   doc.text([fmtDate(insp.created), insp.inspector && 'Inspector: ' + insp.inspector, `${ordered.length} issue${ordered.length === 1 ? '' : 's'}`, multi && `${groups.size} sites`].filter(Boolean).join('   ·   '), M, y);
   y += 20;
@@ -826,7 +858,7 @@ async function buildPdf(insp, items, filterLabel) {
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); mute();
-    doc.text(`McKinley  ·  ${insp.name}  ·  ${fmtDate(insp.created)}`, M, H - 24);
+    doc.text(`McKinley  ·  ${fullName(insp)}  ·  ${fmtDate(insp.created)}`.replace(' — ', '  ·  '), M, H - 24);
     doc.text(`Page ${i} of ${pages}`, W - M, H - 24, {align: 'right'});
   }
   return doc.output('blob');
@@ -849,10 +881,63 @@ async function sharePdf(insp, items, filterLabel) {
   toast('Building PDF…', 2500);
   try {
     const blob = await buildPdf(insp, items, filterLabel);
-    const name = `${insp.name.replace(/[^\w-]+/g, '_').slice(0, 50)}_inspection_${(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(insp.created))}.pdf`;
-    await shareFiles({title: `${insp.name} inspection report`, text: `McKinley inspection report: ${insp.name} (${fmtDate(insp.created)})`, files: [new File([blob], name, {type: 'application/pdf'})]});
+    const name = `${fileSafe(insp.name + ' ' + (insp.title || 'inspection')).slice(0, 70)}_${(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(insp.created))}.pdf`;
+    await shareFiles({title: `${fullName(insp)} report`, text: `McKinley inspection report: ${fullName(insp)} (${fmtDate(insp.created)})`, files: [new File([blob], name, {type: 'application/pdf'})]});
   } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
 }
+
+/* ---------- backup / restore ---------- */
+// One JSON file with every inspection, issue and photo (photos as data URLs).
+const blobToUrl = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+const urlToBlob = async u => (await fetch(u)).blob();
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function showBackupInfo(count) {
+  let last = null; try { last = +localStorage.getItem('lastBackup') || null; } catch {}
+  const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
+  $('backupInfo').textContent = !count ? 'Inspections are stored only on this iPhone. Restore a backup file here.'
+    : last ? `Last backup: ${fmtTime(last)}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}. Inspections are stored only on this iPhone.`
+    : 'Not backed up yet. Inspections are stored only on this iPhone. Save a backup to iCloud Drive.';
+  $('backupCard').classList.toggle('due', !!count && (!last || days >= 7));
+  $('bkSave').disabled = !count;
+}
+
+$('bkSave').addEventListener('click', async () => {
+  toast('Preparing backup…', 2500);
+  try {
+    const insps = await all('insp'), items = await all('items');
+    const out = {app: 'site-inspect', version: 1, created: Date.now(), inspections: insps, items: []};
+    for (const it of items) {
+      const {photo, more, ...rest} = it;
+      out.items.push({...rest, photo: await blobToUrl(photo), more: await Promise.all((more || []).map(blobToUrl))});
+    }
+    const file = new File([JSON.stringify(out)], `SiteInspect_backup_${localDay()}.json`, {type: 'application/json'});
+    await shareFiles({title: 'Site Inspect backup', text: `Backup of ${insps.length} inspection${insps.length === 1 ? '' : 's'} (${items.length} issues)`, files: [file]});
+    // Count it as backed up once the share sheet was offered (we can't see where it was saved).
+    try { localStorage.setItem('lastBackup', String(Date.now())); } catch {}
+    showBackupInfo(insps.length);
+  } catch (err) { toast('Backup failed: ' + err.message, 5000); }
+});
+
+$('bkLoad').addEventListener('click', () => { $('bkFile').value = ''; $('bkFile').click(); });
+$('bkFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  let data;
+  try { data = JSON.parse(await f.text()); } catch { return toast('That file is not a Site Inspect backup', 4000); }
+  if (data?.app !== 'site-inspect' || !Array.isArray(data.inspections) || !Array.isArray(data.items)) return toast('That file is not a Site Inspect backup', 4000);
+  const have = new Set((await all('insp')).map(i => i.id)), haveItems = new Set((await all('items')).map(i => i.id));
+  const newInsps = data.inspections.filter(i => !have.has(i.id));
+  const newItems = data.items.filter(i => !haveItems.has(i.id));
+  if (!newInsps.length && !newItems.length) return toast('Everything in this backup is already on this iPhone', 4000);
+  if (!await ask(`Restore ${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'} and ${newItems.length} issue${newItems.length === 1 ? '' : 's'} from this backup (made ${fmtTime(data.created)})? Inspections already on this iPhone are kept as they are.`, {ok: 'Restore'})) return;
+  toast('Restoring…', 2500);
+  try {
+    for (const i of newInsps) await put('insp', i);
+    for (const it of newItems) await put('items', {...it, photo: await urlToBlob(it.photo), more: await Promise.all((it.more || []).map(urlToBlob))});
+    toast(`Restored ${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'}`);
+  } catch (err) { toast('Restore stopped: ' + err.message, 5000); }
+  renderHome();
+});
 
 /* ---------- backfill addresses that failed while offline ---------- */
 async function backfill() {
