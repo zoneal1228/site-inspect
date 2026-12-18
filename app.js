@@ -166,6 +166,7 @@ const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed
 
 /* ---------- UI helpers ---------- */
 function toast(msg, ms = 2600, action) {
+  document.querySelectorAll('.toast').forEach(x => x.remove());  // one message at a time
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
   if (action) {
     const b = document.createElement('button'); b.textContent = action.label;
@@ -207,6 +208,7 @@ async function renderHome() {
   cur = null; show('home'); history.replaceState(null, '', location.pathname);
   const list = (await all('insp')).sort((a, b) => b.created - a.created);
   const items = await all('items');
+  showBackupInfo(list.length);
   const count = id => items.filter(i => i.inspId === id).length;
   const siteCount = i => new Set(items.filter(x => x.inspId === i.id).map(x => siteOf(x, i))).size;
   const coverOf = i => propOf(i.name) || propOf(items.find(x => x.inspId === i.id && propOf(x.site))?.site);
@@ -853,6 +855,59 @@ async function sharePdf(insp, items, filterLabel) {
     await shareFiles({title: `${insp.name} inspection report`, text: `McKinley inspection report: ${insp.name} (${fmtDate(insp.created)})`, files: [new File([blob], name, {type: 'application/pdf'})]});
   } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
 }
+
+/* ---------- backup / restore ---------- */
+// One JSON file with every inspection, issue and photo (photos as data URLs).
+const blobToUrl = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+const urlToBlob = async u => (await fetch(u)).blob();
+const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
+function showBackupInfo(count) {
+  let last = null; try { last = +localStorage.getItem('lastBackup') || null; } catch {}
+  const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
+  $('backupInfo').textContent = !count ? 'Inspections are stored only on this iPhone. Restore a backup file here.'
+    : last ? `Last backup: ${fmtTime(last)}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}. Inspections are stored only on this iPhone.`
+    : 'Not backed up yet. Inspections are stored only on this iPhone. Save a backup to iCloud Drive.';
+  $('backupCard').classList.toggle('due', !!count && (!last || days >= 7));
+  $('bkSave').disabled = !count;
+}
+
+$('bkSave').addEventListener('click', async () => {
+  toast('Preparing backup…', 2500);
+  try {
+    const insps = await all('insp'), items = await all('items');
+    const out = {app: 'site-inspect', version: 1, created: Date.now(), inspections: insps, items: []};
+    for (const it of items) {
+      const {photo, more, ...rest} = it;
+      out.items.push({...rest, photo: await blobToUrl(photo), more: await Promise.all((more || []).map(blobToUrl))});
+    }
+    const file = new File([JSON.stringify(out)], `SiteInspect_backup_${localDay()}.json`, {type: 'application/json'});
+    await shareFiles({title: 'Site Inspect backup', text: `Backup of ${insps.length} inspection${insps.length === 1 ? '' : 's'} (${items.length} issues)`, files: [file]});
+    // Count it as backed up once the share sheet was offered (we can't see where it was saved).
+    try { localStorage.setItem('lastBackup', String(Date.now())); } catch {}
+    showBackupInfo(insps.length);
+  } catch (err) { toast('Backup failed: ' + err.message, 5000); }
+});
+
+$('bkLoad').addEventListener('click', () => { $('bkFile').value = ''; $('bkFile').click(); });
+$('bkFile').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  let data;
+  try { data = JSON.parse(await f.text()); } catch { return toast('That file is not a Site Inspect backup', 4000); }
+  if (data?.app !== 'site-inspect' || !Array.isArray(data.inspections) || !Array.isArray(data.items)) return toast('That file is not a Site Inspect backup', 4000);
+  const have = new Set((await all('insp')).map(i => i.id)), haveItems = new Set((await all('items')).map(i => i.id));
+  const newInsps = data.inspections.filter(i => !have.has(i.id));
+  const newItems = data.items.filter(i => !haveItems.has(i.id));
+  if (!newInsps.length && !newItems.length) return toast('Everything in this backup is already on this iPhone', 4000);
+  if (!await ask(`Restore ${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'} and ${newItems.length} issue${newItems.length === 1 ? '' : 's'} from this backup (made ${fmtTime(data.created)})? Inspections already on this iPhone are kept as they are.`, {ok: 'Restore'})) return;
+  toast('Restoring…', 2500);
+  try {
+    for (const i of newInsps) await put('insp', i);
+    for (const it of newItems) await put('items', {...it, photo: await urlToBlob(it.photo), more: await Promise.all((it.more || []).map(urlToBlob))});
+    toast(`Restored ${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'}`);
+  } catch (err) { toast('Restore stopped: ' + err.message, 5000); }
+  renderHome();
+});
 
 /* ---------- backfill addresses that failed while offline ---------- */
 async function backfill() {

@@ -59,6 +59,8 @@ button:disabled{opacity:.45}
 .sw-acts button{width:92px;border:0;border-radius:0;min-height:0;height:100%;color:#fff;font-size:15px;line-height:1.2;padding:6px}
 .sw-acts .pdf{background:#2f4a66}.sw-acts .del{background:#c4161c}
 @media (prefers-reduced-motion:reduce){.sw .card{transition:none}}
+.backup{margin-top:20px}
+.backup.due{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
 .item{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:start}
 .item img{width:132px;height:132px;object-fit:cover;border-radius:10px;background:var(--bg);display:block}
@@ -116,8 +118,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .selbar{position:fixed;left:16px;right:16px;bottom:calc(env(safe-area-inset-bottom) + 16px);max-width:788px;margin:0 auto;display:flex;gap:10px;z-index:6}
 .selbar button{flex:1;min-height:60px;font-size:18px;border-radius:16px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
 button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
-.toast button{margin-left:12px;min-height:34px;padding:4px 12px;background:#fff;color:#111;border:0}
-.toast{display:flex;align-items:center;gap:4px;white-space:nowrap;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 90px);background:#111;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:15px;max-width:90vw}
+.toast button{flex:none;margin-left:12px;min-height:34px;padding:4px 12px;background:#fff;color:#111;border:0}
+.toast{display:flex;align-items:center;gap:4px;width:max-content;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(env(safe-area-inset-bottom) + 90px);background:#111;color:#fff;padding:10px 16px;border-radius:10px;z-index:50;font-size:15px;max-width:90vw}
 .hidden{display:none!important}
 .report-head{display:none}
 @media print{
@@ -144,7 +146,16 @@ button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
   <section id="home">
     <h2 class="page-h">Inspections</h2>
     <div id="inspList"></div>
-    <p class="hint noprint" id="storageHint">Swipe left on an inspection to share it as a PDF or delete it. Photos are saved on this iPhone only, so share reports to keep a copy.</p>
+    <p class="hint noprint" id="storageHint">Swipe left on an inspection to share it as a PDF or delete it.</p>
+    <div class="card backup noprint" id="backupCard">
+      <b>Backup</b>
+      <p class="meta" id="backupInfo" style="margin:4px 0 10px">Inspections are stored only on this iPhone.</p>
+      <div class="row">
+        <button id="bkSave" class="primary">Back up all</button>
+        <button id="bkLoad">Restore</button>
+      </div>
+      <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
+    </div>
   </section>
 
   <section id="detail" class="hidden">
