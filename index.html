@@ -61,6 +61,12 @@ button:disabled{opacity:.45}
 @media (prefers-reduced-motion:reduce){.sw .card{transition:none}}
 .backup{margin-top:20px}
 .backup.due{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent) inset}
+.ttl{display:block;color:var(--brand);font-weight:700;font-size:15px;margin:1px 0 2px}
+:root[data-theme=dark] .ttl{color:#9fbbd8}
+@media (prefers-color-scheme:dark){.ttl{color:#9fbbd8}}
+.insp-sub{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin:0 2px 14px}
+.insp-sub b{font-size:18px}
+.insp-sub span{color:var(--mute);font-size:14px}
 .empty{text-align:center;color:var(--mute);padding:40px 10px}
 .item{display:grid;grid-template-columns:132px minmax(0,1fr);gap:12px;align-items:start}
 .item img{width:132px;height:132px;object-fit:cover;border-radius:10px;background:var(--bg);display:block}
@@ -162,8 +168,10 @@ button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
     <div class="report-head">
       <img class="plogo" src="logo-white.png" alt="McKinley">
       <h2 id="rTitle"></h2>
+      <div id="rSub" style="font-weight:700;color:#2f4a66;margin:-6px 0 4px"></div>
       <div class="meta" id="rMeta"></div>
     </div>
+    <div id="inspSub" class="insp-sub noprint"></div>
     <div id="filters" class="filters noprint"></div>
     <div id="itemList"></div>
   </section>
@@ -180,11 +188,15 @@ button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
 <!-- New inspection -->
 <dialog id="newDlg">
   <form class="sheet" id="newForm" method="dialog">
-    <h2>New inspection</h2>
+    <h2 id="newHead">New inspection</h2>
     <label for="newName">Community</label>
     <input id="newName" list="propList" placeholder="Start typing a McKinley property" autocomplete="off" required>
     <datalist id="propList"></datalist>
     <div id="newNear" class="chips"></div>
+    <label for="newTitle">Inspection title</label>
+    <input id="newTitle" list="titleList" placeholder="e.g. Fireplace inspection" autocomplete="off">
+    <datalist id="titleList"></datalist>
+    <div id="titleChips" class="chips"></div>
     <label for="newInspector">Inspector (optional)</label>
     <input id="newInspector" autocomplete="name">
     <div class="row" style="margin-top:18px">
@@ -248,7 +260,7 @@ button.danger{background:#c4161c;color:#fff;border-color:#c4161c}
       <button id="mCopy">Copy notes as text</button>
       <button id="mLib">Add photos from library</button>
       <button id="mSite">Start next site</button>
-      <button id="mRename">Rename inspection</button>
+      <button id="mRename">Edit name &amp; title</button>
       <button id="mDelete" class="danger">Delete inspection</button>
       <button id="mClose">Close</button>
     </div>

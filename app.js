@@ -161,6 +161,12 @@ const nearby = (lat, lon, radius) => PROPS.map(p => ({...p, d: meters(lat, lon, 
 const fmtDist = m => m < 160 ? Math.round(m * 3.281) + ' ft' : (m / 1609).toFixed(1) + ' mi';
 const chipsHtml = (list, label) => list.length ? `<span class="hint" style="margin:0">${label}</span>` + list.map(p => `<button type="button" data-name="${esc(p.name)}">${esc(p.name)} <small>${fmtDist(p.d)}</small></button>`).join('') : '';
 
+const TITLE_PRESETS = ['Fireplace inspection', 'Annual unit inspection', 'Move-out inspection', 'Life safety inspection', 'Exterior & grounds', 'Pool & amenities'];
+const fullName = insp => insp.title ? `${insp.name} — ${insp.title}` : insp.name;
+const fileSafe = s => s.replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, '');
+function recentTitles() { try { return JSON.parse(localStorage.getItem('titles') || '[]'); } catch { return []; } }
+function rememberTitle(t) { if (!t) return; try { localStorage.setItem('titles', JSON.stringify([t, ...recentTitles().filter(x => x.toLowerCase() !== t.toLowerCase())].slice(0, 12))); } catch {} }
+
 const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
@@ -228,7 +234,7 @@ async function renderHome() {
     <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
       ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
       ${coverOf(i)?.img ? `<img class="cover" src="${esc(coverOf(i).img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
-      <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
+      <span><b>${esc(i.name)}</b>${i.title ? `<span class="ttl">${esc(i.title)}</span>` : ''}<small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
       <span class="n">${count(i.id)}</span>
     </button></div>`).join('')
     : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
@@ -264,6 +270,9 @@ async function renderItems() {
   const items = filter ? allItems.filter(it => inCat(it, filter)) : allItems;
   const groups = groupBySite(items);
   $('rTitle').textContent = cur.name + (fLabel ? ' — ' + fLabel : '');
+  $('rSub').textContent = cur.title || '';
+  $('inspSub').innerHTML = `<b>${esc(cur.title || 'No title')}</b><span>${esc(fmtDate(cur.created))}${cur.inspector ? ' · ' + esc(cur.inspector) : ''}</span>`;
+  $('inspSub').querySelector('b').style.color = cur.title ? '' : 'var(--mute)';
   $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`
     + CATS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('');
   let n;
@@ -295,6 +304,8 @@ async function renderItems() {
 $('fab').addEventListener('click', () => {
   if (!cur) {
     $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || '';
+    openTitleFields('');
+    $('newHead').textContent = 'New inspection'; $('newSave').textContent = 'Start'; delete $('newDlg').dataset.edit;
     $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
     $('newNear').innerHTML = PROPS.length ? '<span class="hint" style="margin:0">Finding nearby properties…</span>' : '';
     $('newDlg').showModal();
@@ -311,6 +322,13 @@ $('fab').addEventListener('click', () => {
   $('cam').value = ''; $('cam').click();
 });
 $('newCancel').addEventListener('click', () => $('newDlg').close());
+function openTitleFields(value) {
+  $('newTitle').value = value;
+  const opts = [...new Set([...recentTitles(), ...TITLE_PRESETS])];
+  $('titleList').innerHTML = opts.map(t => `<option value="${esc(t)}">`).join('');
+  $('titleChips').innerHTML = opts.slice(0, 4).map(t => `<button type="button" data-title="${esc(t)}">${esc(t)}</button>`).join('');
+}
+$('titleChips').addEventListener('click', e => { const b = e.target.closest('[data-title]'); if (b) $('newTitle').value = b.dataset.title; });
 $('newNear').addEventListener('click', e => { const b = e.target.closest('[data-name]'); if (b) $('newName').value = b.dataset.name; });
 $('siteNear').addEventListener('click', e => {
   const b = e.target.closest('[data-name]'); if (!b) return;
@@ -335,9 +353,19 @@ function suggestSite(it, f) {
 $('newForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('newName').value.trim(); if (!name) return;
-  const inspector = $('newInspector').value.trim();
+  const inspector = $('newInspector').value.trim(), title = $('newTitle').value.trim();
   try { localStorage.setItem('inspector', inspector); } catch {}
-  const insp = {id: uid(), name, inspector, created: Date.now()};
+  rememberTitle(title);
+  if ($('newDlg').dataset.edit) {  // editing the open inspection
+    const old = cur.name;
+    if (name !== old) {  // photos filed under the old name follow the rename
+      for (const it of await itemsOf(cur.id)) if (it.site === old) { it.site = name; await put('items', it); }
+      try { if (localStorage.getItem('site:' + cur.id) === old) localStorage.setItem('site:' + cur.id, name); } catch {}
+    }
+    Object.assign(cur, {name, title, inspector}); await put('insp', cur);
+    $('newDlg').close(); $('title').textContent = name; renderItems(); return;
+  }
+  const insp = {id: uid(), name, title, inspector, created: Date.now()};
   await put('insp', insp);
   $('newDlg').close();
   openInsp(insp.id);
@@ -593,7 +621,8 @@ async function combine() {
   const name = await ask(`Combine ${list.length} inspections into one? Photos are moved into the new inspection and grouped by site; the separate inspections are removed.\n\nName for the combined inspection:`,
     {input: list.map(i => i.name).join(' + ').slice(0, 80), ok: 'Combine'});
   if (!name) return;
-  const merged = {id: uid(), name, inspector: list.find(i => i.inspector)?.inspector || '', created: list[0].created};
+  const titles = [...new Set(list.map(i => i.title || ''))];
+  const merged = {id: uid(), name, title: titles.length === 1 ? titles[0] : '', inspector: list.find(i => i.inspector)?.inspector || '', created: list[0].created};
   await put('insp', merged);
   for (const src of list) {
     for (const it of await itemsOf(src.id)) { it.site = siteOf(it, src); it.inspId = merged.id; await put('items', it); }
@@ -645,7 +674,7 @@ $('mClose').addEventListener('click', () => $('menuDlg').close());
 
 function reportText(items, num) {
   const fLabel = CATS.find(f => f.k === filter)?.label;
-  const lines = [`McKinley — ${cur.name} — Inspection ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
+  const lines = [`McKinley — ${cur.name} — ${cur.title || 'Inspection'} — ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
   if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
   const sum = CATS.map(f => [f, items.filter(it => inCat(it, f.k)).length]).filter(([, c]) => c);
   if (sum.length) lines.push(sum.map(([f, c]) => `${f.label}: ${c}`).join(' · '));
@@ -684,14 +713,14 @@ $('mShare').addEventListener('click', async () => {
   const {items, num} = await reportItems();
   if (!items.length) return toast('No photos to share yet');
   toast('Preparing photos…', 1500);
-  const safe = cur.name.replace(/[^\w-]+/g, '_').slice(0, 40);
+  const safe = fileSafe(cur.name + (cur.title ? ' ' + cur.title : '')).slice(0, 60);
   const files = [];
   for (const it of items) {
     const ps = photosOf(it), base = `${safe}_${String(num.get(it.id)).padStart(2, '0')}`;
     for (const [i, p] of ps.entries())
       files.push(new File([await stamped(it, cur, p, ps.length > 1 ? `photo ${i + 1} of ${ps.length}` : '')], ps.length > 1 ? `${base}${'abcdefghijklmnopqrstuvwxyz'[i] || '_' + (i + 1)}.jpg` : base + '.jpg', {type: 'image/jpeg'}));
   }
-  await shareFiles({title: cur.name + ' inspection', text: reportText(items, num), files});
+  await shareFiles({title: fullName(cur), text: reportText(items, num), files});
 });
 $('mCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText((({items, num}) => reportText(items, num))(await reportItems())); toast('Notes copied'); }
@@ -708,13 +737,12 @@ $('mSite').addEventListener('click', async () => {
 });
 $('mRename').addEventListener('click', async () => {
   $('menuDlg').close();
-  const n = await ask('Rename inspection', {input: cur.name, ok: 'Save'});
-  if (!n) return;
-  const old = cur.name;
-  // Photos filed under the old name follow the rename.
-  for (const it of await itemsOf(cur.id)) if (it.site === old) { it.site = n; await put('items', it); }
-  try { if (localStorage.getItem('site:' + cur.id) === old) localStorage.setItem('site:' + cur.id, n); } catch {}
-  cur.name = n; await put('insp', cur); $('title').textContent = n; renderItems();
+  $('newName').value = cur.name; $('newInspector').value = cur.inspector || '';
+  $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
+  $('newNear').innerHTML = '';
+  openTitleFields(cur.title || '');
+  $('newHead').textContent = 'Edit inspection'; $('newSave').textContent = 'Save'; $('newDlg').dataset.edit = cur.id;
+  $('newDlg').showModal();
 });
 $('mDelete').addEventListener('click', async () => {
   $('menuDlg').close();
@@ -773,6 +801,7 @@ async function buildPdf(insp, items, filterLabel) {
   doc.setDrawColor(47, 74, 102); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 26;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(20); ink();
   for (const l of doc.splitTextToSize(insp.name + (filterLabel ? ` (${filterLabel} only)` : ''), CW)) { doc.text(l, M, y); y += 24; }
+  if (insp.title) { doc.setFontSize(14); doc.setTextColor(47, 74, 102); for (const l of doc.splitTextToSize(insp.title, CW)) { doc.text(l, M, y - 2); y += 18; } y += 2; }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); mute();
   doc.text([fmtDate(insp.created), insp.inspector && 'Inspector: ' + insp.inspector, `${ordered.length} issue${ordered.length === 1 ? '' : 's'}`, multi && `${groups.size} sites`].filter(Boolean).join('   ·   '), M, y);
   y += 20;
@@ -828,7 +857,7 @@ async function buildPdf(insp, items, filterLabel) {
   const pages = doc.getNumberOfPages();
   for (let i = 1; i <= pages; i++) {
     doc.setPage(i); doc.setFont('helvetica', 'normal'); doc.setFontSize(8.5); mute();
-    doc.text(`McKinley  ·  ${insp.name}  ·  ${fmtDate(insp.created)}`, M, H - 24);
+    doc.text(`McKinley  ·  ${fullName(insp)}  ·  ${fmtDate(insp.created)}`.replace(' — ', '  ·  '), M, H - 24);
     doc.text(`Page ${i} of ${pages}`, W - M, H - 24, {align: 'right'});
   }
   return doc.output('blob');
@@ -851,8 +880,8 @@ async function sharePdf(insp, items, filterLabel) {
   toast('Building PDF…', 2500);
   try {
     const blob = await buildPdf(insp, items, filterLabel);
-    const name = `${insp.name.replace(/[^\w-]+/g, '_').slice(0, 50)}_inspection_${(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(insp.created))}.pdf`;
-    await shareFiles({title: `${insp.name} inspection report`, text: `McKinley inspection report: ${insp.name} (${fmtDate(insp.created)})`, files: [new File([blob], name, {type: 'application/pdf'})]});
+    const name = `${fileSafe(insp.name + ' ' + (insp.title || 'inspection')).slice(0, 70)}_${(d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`)(new Date(insp.created))}.pdf`;
+    await shareFiles({title: `${fullName(insp)} report`, text: `McKinley inspection report: ${fullName(insp)} (${fmtDate(insp.created)})`, files: [new File([blob], name, {type: 'application/pdf'})]});
   } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
 }
 
