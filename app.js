@@ -1,0 +1,426 @@
+// Site Inspect — photo + dictated notes for property inspections, with GPS street addresses.
+// All data lives in this device's IndexedDB. No server of our own.
+'use strict';
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const fmtTime = t => new Date(t).toLocaleString([], {month:'short', day:'numeric', year:'numeric', hour:'numeric', minute:'2-digit'});
+const fmtDate = t => new Date(t).toLocaleDateString([], {month:'short', day:'numeric', year:'numeric'});
+
+/* ---------- storage (IndexedDB) ---------- */
+let dbp;
+function db() {
+  return dbp ??= new Promise((res, rej) => {
+    const r = indexedDB.open('site-inspect', 1);
+    r.onupgradeneeded = () => {
+      const d = r.result;
+      d.createObjectStore('insp', {keyPath: 'id'});
+      d.createObjectStore('items', {keyPath: 'id'}).createIndex('insp', 'inspId');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode), s = t.objectStore(store);
+    let out; const r = fn(s);
+    if (r) r.onsuccess = () => { out = r.result; };
+    t.oncomplete = () => res(out);
+    t.onerror = () => rej(t.error);
+    t.onabort = () => rej(t.error);
+  });
+}
+const put = (store, v) => tx(store, 'readwrite', s => s.put(v));
+const del = (store, k) => tx(store, 'readwrite', s => s.delete(k));
+const get = (store, k) => tx(store, 'readonly', s => s.get(k));
+const all = store => tx(store, 'readonly', s => s.getAll());
+const itemsOf = inspId => tx('items', 'readonly', s => s.index('insp').getAll(inspId));
+navigator.storage?.persist?.().catch(() => {});
+
+/* ---------- location ---------- */
+let lastFix = null; // {lat, lon, acc, t}
+function locate() {
+  if (lastFix && Date.now() - lastFix.t < 20000) return Promise.resolve(lastFix);
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('Location not supported'));
+    navigator.geolocation.getCurrentPosition(
+      p => { lastFix = {lat: p.coords.latitude, lon: p.coords.longitude, acc: Math.round(p.coords.accuracy), t: Date.now()}; res(lastFix); },
+      e => rej(new Error(e.code === 1 ? 'Location permission denied' : e.code === 3 ? 'Location timed out' : 'Location unavailable')),
+      {enableHighAccuracy: true, timeout: 20000, maximumAge: 15000}
+    );
+  });
+}
+
+// Reverse geocoding through OpenStreetMap Nominatim (free; max 1 request/second).
+const geoCache = new Map();
+let geoQueue = Promise.resolve();
+function reverseGeocode(lat, lon) {
+  const key = lat.toFixed(4) + ',' + lon.toFixed(4); // ~11 m buckets
+  if (geoCache.has(key)) return Promise.resolve(geoCache.get(key));
+  const job = geoQueue.then(async () => {
+    const u = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat=${lat}&lon=${lon}`;
+    const r = await fetch(u, {headers: {'Accept-Language': 'en-US'}});
+    if (!r.ok) throw new Error('Address lookup failed');
+    const j = await r.json();
+    const a = j.address || {};
+    const street = [a.house_number, a.road].filter(Boolean).join(' ');
+    const city = a.city || a.town || a.village || a.hamlet || a.suburb || a.county || '';
+    const tail = [a.state, a.postcode].filter(Boolean).join(' ');
+    const addr = [street || a.amenity || a.building, city, tail].filter(Boolean).join(', ') || j.display_name || '';
+    if (!addr) throw new Error('No address found');
+    geoCache.set(key, addr);
+    return addr;
+  });
+  geoQueue = job.catch(() => {}).then(() => new Promise(r => setTimeout(r, 1100)));
+  return job;
+}
+
+/* ---------- images ---------- */
+async function shrink(file, max = 1800) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, {imageOrientation: 'from-image'}); }
+  catch { bmp = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = URL.createObjectURL(file); }); }
+  const w = bmp.width, h = bmp.height, k = Math.min(1, max / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.82));
+}
+
+function wrap(ctx, text, maxW) {
+  const lines = [];
+  for (const para of String(text).split('\n')) {
+    let line = '';
+    for (const w of para.split(' ')) {
+      const t = line ? line + ' ' + w : w;
+      if (ctx.measureText(t).width > maxW && line) { lines.push(line); line = w; } else line = t;
+    }
+    lines.push(line);
+  }
+  return lines;
+}
+
+// Burn address, unit, time and note into a copy of the photo for sharing.
+async function stamped(it, insp) {
+  const bmp = await createImageBitmap(it.photo);
+  const W = bmp.width, pad = Math.round(W * 0.025), fs = Math.max(18, Math.round(W * 0.03));
+  const c = document.createElement('canvas'), x = c.getContext('2d');
+  x.font = `600 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+  const head = [it.address || coordText(it) || 'No location', [it.unit, fmtTime(it.created)].filter(Boolean).join(' · ')];
+  x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+  const noteLines = it.note ? wrap(x, it.note, W - pad * 2).slice(0, 6) : [];
+  const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length);
+  c.width = W; c.height = bmp.height + band;
+  x.drawImage(bmp, 0, 0);
+  x.fillStyle = '#1d2b24'; x.fillRect(0, bmp.height, W, band);
+  x.fillStyle = '#fff'; x.textBaseline = 'top';
+  let y = bmp.height + pad;
+  x.font = `700 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+  x.fillText(head[0], pad, y, W - pad * 2); y += lh;
+  x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+  x.fillStyle = '#cfe0d6'; x.fillText(head[1] + (insp ? ' · ' + insp.name : ''), pad, y, W - pad * 2); y += lh;
+  x.fillStyle = '#fff';
+  for (const l of noteLines) { x.fillText(l, pad, y, W - pad * 2); y += lh; }
+  return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
+}
+const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
+
+/* ---------- UI helpers ---------- */
+function toast(msg, ms = 2600) {
+  const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
+  document.body.appendChild(t); setTimeout(() => t.remove(), ms);
+}
+function ask(text, {input = null, ok = 'OK'} = {}) {
+  const d = $('askDlg'), inp = $('askInput');
+  $('askText').textContent = text; $('askYes').textContent = ok;
+  inp.classList.toggle('hidden', input === null); inp.value = input ?? '';
+  d.returnValue = ''; d.showModal(); if (input !== null) inp.focus();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes' ? (input !== null ? inp.value.trim() : true) : null), {once: true}));
+}
+
+/* ---------- state + views ---------- */
+let cur = null;            // current inspection
+const urls = new Map();    // item id -> object URL
+
+function show(view) {
+  $('home').classList.toggle('hidden', view !== 'home');
+  $('detail').classList.toggle('hidden', view !== 'detail');
+  $('back').classList.toggle('hidden', view === 'home');
+  $('menuBtn').classList.toggle('hidden', view === 'home');
+  $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
+  $('title').textContent = view === 'home' ? 'Site Inspect' : cur.name;
+}
+
+async function renderHome() {
+  cur = null; show('home'); history.replaceState(null, '', location.pathname);
+  const list = (await all('insp')).sort((a, b) => b.created - a.created);
+  const items = await all('items');
+  const count = id => items.filter(i => i.inspId === id).length;
+  $('inspList').innerHTML = list.length ? list.map(i => `
+    <button class="card insp" data-id="${esc(i.id)}">
+      <span><b>${esc(i.name)}</b><small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}</small></span>
+      <span class="n">${count(i.id)}</span>
+    </button>`).join('')
+    : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`;
+}
+
+async function openInsp(id) {
+  cur = await get('insp', id);
+  if (!cur) return renderHome();
+  show('detail');
+  history.replaceState(null, '', '#' + id);
+  await renderItems();
+}
+
+async function renderItems() {
+  const items = (await itemsOf(cur.id)).sort((a, b) => a.created - b.created);
+  for (const u of urls.values()) URL.revokeObjectURL(u);
+  urls.clear();
+  $('rTitle').textContent = cur.name;
+  $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`;
+  $('itemList').innerHTML = items.length ? items.map((it, n) => {
+    const u = URL.createObjectURL(it.photo); urls.set(it.id, u);
+    const addr = it.address
+      ? `<div class="addr">${esc(it.address)}</div>`
+      : `<div class="addr pending">${it.lat != null ? 'Address pending · ' + esc(coordText(it)) : 'No location'}</div>`;
+    return `<div class="card item" data-id="${esc(it.id)}">
+      <img src="${u}" alt="Photo ${n + 1}" loading="lazy">
+      <div>
+        ${addr}
+        <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
+        <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
+        <div class="actions"><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>
+      </div>
+    </div>`;
+  }).join('')
+    : `<div class="empty"><p style="font-size:18px;font-weight:600">No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;
+}
+
+/* ---------- new inspection ---------- */
+$('fab').addEventListener('click', () => {
+  if (!cur) { $('newName').value = ''; $('newInspector').value = localStorage.getItem('inspector') || ''; $('newDlg').showModal(); return; }
+  locPromise = locate(); locPromise.catch(() => {}); // start GPS while the camera opens
+  $('cam').value = ''; $('cam').click();
+});
+$('newCancel').addEventListener('click', () => $('newDlg').close());
+$('newForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('newName').value.trim(); if (!name) return;
+  const inspector = $('newInspector').value.trim();
+  try { localStorage.setItem('inspector', inspector); } catch {}
+  const insp = {id: uid(), name, inspector, created: Date.now()};
+  await put('insp', insp);
+  $('newDlg').close();
+  openInsp(insp.id);
+});
+
+/* ---------- photo editor ---------- */
+let locPromise = null, editing = null, pendingPhotos = [];
+
+$('cam').addEventListener('change', e => { const f = e.target.files[0]; if (f) newItem(f); });
+$('lib').addEventListener('change', async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  locPromise = locate(); locPromise.catch(() => {});
+  pendingPhotos = files.slice(1);
+  newItem(files[0]);
+});
+
+async function newItem(file) {
+  const photo = await shrink(file);
+  editing = {id: uid(), inspId: cur.id, created: Date.now(), photo, note: '', unit: localStorage.getItem('unit:' + cur.id) || '', address: '', lat: null, lon: null, acc: null, isNew: true};
+  openEditor();
+  resolveLocation(editing);
+}
+
+function setLoc(state, text, sub = '') {
+  $('loc').className = 'loc ' + state;
+  $('locText').textContent = text;
+  $('locText').className = 'addr' + (state === 'ok' ? '' : ' pending');
+  $('locSub').textContent = sub;
+  $('locRetry').classList.toggle('hidden', state !== 'bad');
+}
+
+async function resolveLocation(it, fresh = false) {
+  setLoc('', 'Getting location…');
+  try {
+    if (fresh || !locPromise) { lastFix = null; locPromise = locate(); }
+    const f = await locPromise;
+    if (editing !== it) return;
+    Object.assign(it, {lat: f.lat, lon: f.lon, acc: f.acc});
+    setLoc('', 'Looking up address…', `${coordText(it)} · ±${f.acc} m`);
+    try {
+      const a = await reverseGeocode(f.lat, f.lon);
+      if (editing !== it) return;
+      it.address = a;
+      if (!$('addrEdit').dataset.touched) $('addrEdit').value = a;
+      setLoc('ok', a, `GPS ±${f.acc} m`);
+    } catch {
+      if (editing !== it) return;
+      setLoc('bad', 'Address lookup failed — saved GPS, will retry later', coordText(it));
+    }
+  } catch (err) {
+    if (editing !== it) return;
+    setLoc('bad', err.message, err.message.includes('denied') ? 'Settings › Privacy › Location Services › Safari Websites › While Using' : '');
+  }
+}
+$('locRetry').addEventListener('click', () => editing && resolveLocation(editing, true));
+
+function openEditor() {
+  const it = editing;
+  $('prev').src = URL.createObjectURL(it.photo);
+  $('note').value = it.note; $('unit').value = it.unit;
+  $('addrEdit').value = it.address; delete $('addrEdit').dataset.touched;
+  if (!it.isNew) {
+    if (it.address) setLoc('ok', it.address, it.acc ? `GPS ±${it.acc} m` : '');
+    else if (it.lat != null) setLoc('bad', 'Address pending', coordText(it));
+    else setLoc('bad', 'No location saved');
+  }
+  $('itemSave').textContent = pendingPhotos.length ? `Save & next (${pendingPhotos.length})` : 'Save';
+  $('itemDlg').showModal();
+}
+$('addrEdit').addEventListener('input', e => { e.target.dataset.touched = '1'; });
+
+function closeEditor() {
+  stopMic();
+  URL.revokeObjectURL($('prev').src);
+  $('itemDlg').close();
+  editing = null;
+}
+$('itemCancel').addEventListener('click', () => { pendingPhotos = []; closeEditor(); });
+$('itemForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const it = editing; if (!it) return;
+  it.note = $('note').value.trim();
+  it.unit = $('unit').value.trim();
+  const typed = $('addrEdit').value.trim();
+  if ($('addrEdit').dataset.touched || !it.address) it.address = typed;
+  it.manualAddr = !!$('addrEdit').dataset.touched;
+  try { localStorage.setItem('unit:' + cur.id, it.unit); } catch {}
+  const {isNew, ...rec} = it;
+  await put('items', rec);
+  closeEditor();
+  await renderItems();
+  if (isNew) window.scrollTo({top: document.body.scrollHeight, behavior: 'smooth'});
+  if (pendingPhotos.length) newItem(pendingPhotos.shift());
+});
+
+/* ---------- item actions ---------- */
+$('itemList').addEventListener('click', async e => {
+  const b = e.target.closest('button[data-act]'); if (!b) return;
+  const id = b.closest('.item').dataset.id;
+  const it = await get('items', id); if (!it) return;
+  if (b.dataset.act === 'del') {
+    if (await ask('Delete this photo and its notes?', {ok: 'Delete'})) { await del('items', id); renderItems(); }
+  } else { editing = it; openEditor(); }
+});
+$('inspList').addEventListener('click', e => { const b = e.target.closest('.insp'); if (b) openInsp(b.dataset.id); });
+$('back').addEventListener('click', renderHome);
+
+/* ---------- dictation ---------- */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null;
+if (!SR) { $('micBtn').classList.add('hidden'); $('micHint').textContent = 'Tip: tap the 🎤 on your keyboard to dictate.'; }
+function stopMic() { if (rec) { try { rec.stop(); } catch {} } }
+$('micBtn').addEventListener('click', () => {
+  if (rec) return stopMic();
+  const ta = $('note');
+  const base = ta.value ? ta.value.replace(/\s*$/, ' ') : '';
+  let finals = '';
+  rec = new SR();
+  rec.lang = navigator.language || 'en-US'; rec.continuous = true; rec.interimResults = true;
+  rec.onresult = ev => {
+    let interim = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (r.isFinal) finals += r[0].transcript.trim() + ' '; else interim += r[0].transcript;
+    }
+    let t = (base + finals + interim).replace(/\s+/g, ' ').trimStart();
+    ta.value = t.charAt(0).toUpperCase() + t.slice(1);
+  };
+  rec.onerror = ev => {
+    $('micHint').textContent = ev.error === 'not-allowed' || ev.error === 'service-not-allowed'
+      ? 'Microphone blocked here. Use the 🎤 on your keyboard instead.'
+      : 'Dictation stopped (' + ev.error + '). Tap to try again, or use the keyboard 🎤.';
+  };
+  rec.onend = () => { rec = null; $('micBtn').classList.remove('on'); $('micBtn').textContent = '🎤 Dictate'; ta.value = ta.value.trim(); };
+  try {
+    rec.start();
+    $('micHint').textContent = '';
+    $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Stop dictating';
+  } catch { rec = null; $('micHint').textContent = 'Dictation unavailable. Use the 🎤 on your keyboard.'; }
+});
+
+/* ---------- report menu ---------- */
+$('menuBtn').addEventListener('click', () => $('menuDlg').showModal());
+$('mClose').addEventListener('click', () => $('menuDlg').close());
+
+function reportText(items) {
+  const lines = [`${cur.name} — Inspection ${fmtDate(cur.created)}`];
+  if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
+  lines.push('');
+  items.forEach((it, n) => {
+    lines.push(`#${n + 1}${it.unit ? ' — ' + it.unit : ''} — ${fmtTime(it.created)}`);
+    lines.push(`Location: ${it.address || coordText(it) || 'not recorded'}`);
+    if (it.lat != null) lines.push(`Map: https://maps.apple.com/?ll=${it.lat.toFixed(6)},${it.lon.toFixed(6)}`);
+    lines.push(`Issue: ${it.note || '(none)'}`);
+    lines.push('');
+  });
+  return lines.join('\n');
+}
+const sortedItems = async () => (await itemsOf(cur.id)).sort((a, b) => a.created - b.created);
+
+$('mShare').addEventListener('click', async () => {
+  const items = await sortedItems();
+  if (!items.length) return toast('No photos to share yet');
+  toast('Preparing photos…', 1500);
+  const safe = cur.name.replace(/[^\w-]+/g, '_').slice(0, 40);
+  const files = [];
+  for (const [n, it] of items.entries()) files.push(new File([await stamped(it, cur)], `${safe}_${String(n + 1).padStart(2, '0')}.jpg`, {type: 'image/jpeg'}));
+  const data = {title: cur.name + ' inspection', text: reportText(items), files};
+  try {
+    if (navigator.canShare?.(data)) await navigator.share(data);
+    else if (navigator.share) await navigator.share({title: data.title, text: data.text});
+    else toast('Sharing not supported on this browser');
+  } catch (err) { if (err.name !== 'AbortError') toast('Share failed: ' + err.message); }
+});
+$('mCopy').addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(reportText(await sortedItems())); toast('Notes copied'); }
+  catch { toast('Copy failed'); }
+});
+$('mPrint').addEventListener('click', () => { $('menuDlg').close(); setTimeout(() => window.print(), 300); });
+$('mLib').addEventListener('click', () => { $('menuDlg').close(); $('lib').value = ''; $('lib').click(); });
+$('mRename').addEventListener('click', async () => {
+  $('menuDlg').close();
+  const n = await ask('Rename inspection', {input: cur.name, ok: 'Save'});
+  if (n) { cur.name = n; await put('insp', cur); $('title').textContent = n; renderItems(); }
+});
+$('mDelete').addEventListener('click', async () => {
+  $('menuDlg').close();
+  if (!await ask(`Delete "${cur.name}" and all its photos? This can't be undone.`, {ok: 'Delete'})) return;
+  for (const it of await itemsOf(cur.id)) await del('items', it.id);
+  await del('insp', cur.id);
+  renderHome();
+});
+
+/* ---------- backfill addresses that failed while offline ---------- */
+async function backfill() {
+  if (!navigator.onLine) return;
+  const pend = (await all('items')).filter(i => !i.address && i.lat != null);
+  let changed = false;
+  for (const it of pend) {
+    try { it.address = await reverseGeocode(it.lat, it.lon); await put('items', it); changed = true; } catch { break; }
+  }
+  if (changed && cur) renderItems();
+}
+addEventListener('online', backfill);
+
+/* ---------- boot ---------- */
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+const startId = location.hash.slice(1);
+(startId ? openInsp(startId) : renderHome()).then(backfill).catch(err => {
+  document.querySelector('main').innerHTML = `<div class="empty">Storage unavailable: ${esc(err.message)}</div>`;
+});
+}
