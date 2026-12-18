@@ -34,4 +34,4 @@ The **Inspections | Projects** switch at the top of the home screen opens a runn
 - The list shows each project's latest update and next step, priority projects first. Filter by Open / Active / On hold / Done, or search.
 - **PDF** exports open, active or all projects, with updates from the last 7–90 days or all, with or without photos, and opens the share sheet. Each project's ••• menu can also share a PDF of just that project.
 
-Projects are stored on the phone, separately from inspections; `projects.js` holds this part of the app.
+Projects are stored on the phone, separately from inspections, and the Backup card on the Inspections side saves and restores both in one file. `projects.js` holds this part of the app.

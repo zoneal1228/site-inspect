@@ -886,18 +886,22 @@ async function sharePdf(insp, items, filterLabel) {
   } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
 }
 
+// Refresh the home screen (and the Backup card's counts) when coming back from Projects.
+addEventListener('app-switch', e => { if (e.detail === 'insp' && !cur && !selecting) renderHome(); });
+
 /* ---------- backup / restore ---------- */
 // One JSON file with every inspection, issue and photo (photos as data URLs).
 const blobToUrl = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
 const urlToBlob = async u => (await fetch(u)).blob();
 const localDay = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-function showBackupInfo(count) {
+async function showBackupInfo(count) {
+  count += (await window.pjBackup?.count().catch(() => 0)) || 0;
   let last = null; try { last = +localStorage.getItem('lastBackup') || null; } catch {}
   const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
-  $('backupInfo').textContent = !count ? 'Inspections are stored only on this iPhone. Restore a backup file here.'
-    : last ? `Last backup: ${fmtTime(last)}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}. Inspections are stored only on this iPhone.`
-    : 'Not backed up yet. Inspections are stored only on this iPhone. Save a backup to iCloud Drive.';
+  $('backupInfo').textContent = !count ? 'Inspections and projects are stored only on this iPhone. Restore a backup file here.'
+    : last ? `Last backup: ${fmtTime(last)}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}. Inspections and projects are stored only on this iPhone.`
+    : 'Not backed up yet. Inspections and projects are stored only on this iPhone. Save a backup to iCloud Drive.';
   $('backupCard').classList.toggle('due', !!count && (!last || days >= 7));
   $('bkSave').disabled = !count;
 }
@@ -911,8 +915,10 @@ $('bkSave').addEventListener('click', async () => {
       const {photo, more, ...rest} = it;
       out.items.push({...rest, photo: await blobToUrl(photo), more: await Promise.all((more || []).map(blobToUrl))});
     }
+    if (window.pjBackup) Object.assign(out, await window.pjBackup.dump());
+    const np = out.projects?.length || 0;
     const file = new File([JSON.stringify(out)], `SiteInspect_backup_${localDay()}.json`, {type: 'application/json'});
-    await shareFiles({title: 'Site Inspect backup', text: `Backup of ${insps.length} inspection${insps.length === 1 ? '' : 's'} (${items.length} issues)`, files: [file]});
+    await shareFiles({title: 'Site Inspect backup', text: `Backup of ${insps.length} inspection${insps.length === 1 ? '' : 's'} (${items.length} issues) and ${np} project${np === 1 ? '' : 's'}`, files: [file]});
     // Count it as backed up once the share sheet was offered (we can't see where it was saved).
     try { localStorage.setItem('lastBackup', String(Date.now())); } catch {}
     showBackupInfo(insps.length);
@@ -928,13 +934,17 @@ $('bkFile').addEventListener('change', async e => {
   const have = new Set((await all('insp')).map(i => i.id)), haveItems = new Set((await all('items')).map(i => i.id));
   const newInsps = data.inspections.filter(i => !have.has(i.id));
   const newItems = data.items.filter(i => !haveItems.has(i.id));
-  if (!newInsps.length && !newItems.length) return toast('Everything in this backup is already on this iPhone', 4000);
-  if (!await ask(`Restore ${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'} and ${newItems.length} issue${newItems.length === 1 ? '' : 's'} from this backup (made ${fmtTime(data.created)})? Inspections already on this iPhone are kept as they are.`, {ok: 'Restore'})) return;
+  const pj = window.pjBackup ? await window.pjBackup.newIn(data) : {projects: [], updates: []};
+  if (!newInsps.length && !newItems.length && !pj.projects.length && !pj.updates.length) return toast('Everything in this backup is already on this iPhone', 4000);
+  const parts = [`${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'} with ${newItems.length} issue${newItems.length === 1 ? '' : 's'}`];
+  if (pj.projects.length || pj.updates.length) parts.push(`${pj.projects.length} project${pj.projects.length === 1 ? '' : 's'} with ${pj.updates.length} update${pj.updates.length === 1 ? '' : 's'}`);
+  if (!await ask(`Restore ${parts.join(' and ')} from this backup (made ${fmtTime(data.created)})? Anything already on this iPhone is kept as it is.`, {ok: 'Restore'})) return;
   toast('Restoring…', 2500);
   try {
     for (const i of newInsps) await put('insp', i);
     for (const it of newItems) await put('items', {...it, photo: await urlToBlob(it.photo), more: await Promise.all((it.more || []).map(urlToBlob))});
-    toast(`Restored ${newInsps.length} inspection${newInsps.length === 1 ? '' : 's'}`);
+    if (pj.projects.length || pj.updates.length) await window.pjBackup.restore(pj);
+    toast(`Restored ${parts.join(' and ')}`);
   } catch (err) { toast('Restore stopped: ' + err.message, 5000); }
   renderHome();
 });

@@ -453,6 +453,27 @@ async function exportPdf(projects, opts) {
   } catch (err) { toast('Could not build the PDF: ' + err.message, 5000); }
 }
 
+/* ---------- backup hooks ---------- */
+// Used by the Backup card (app.js) so one file holds inspections and projects.
+const toUrl = b => new Promise((res, rej) => { const f = new FileReader(); f.onload = () => res(f.result); f.onerror = rej; f.readAsDataURL(b); });
+window.pjBackup = {
+  count: async () => (await all('projects')).length,
+  async dump() {
+    const updates = [];
+    for (const u of await all('updates')) updates.push({...u, photos: await Promise.all((u.photos || []).map(toUrl))});
+    return {projects: await all('projects'), updates};
+  },
+  async newIn(data) {
+    const haveP = new Set((await all('projects')).map(p => p.id)), haveU = new Set((await all('updates')).map(u => u.id));
+    return {projects: (data?.projects || []).filter(p => !haveP.has(p.id)), updates: (data?.updates || []).filter(u => !haveU.has(u.id))};
+  },
+  async restore({projects, updates}) {
+    for (const p of projects) await put('projects', p);
+    for (const u of updates) await put('updates', {...u, photos: await Promise.all((u.photos || []).map(async x => (await fetch(x)).blob()))});
+    renderHome();
+  },
+};
+
 /* ---------- switching between Inspections and Projects ---------- */
 // Both halves share the page; only one is visible. The last one used opens next time,
 // unless the link points at an inspection (#id).
@@ -463,6 +484,7 @@ function switchApp(name) {
   try { localStorage.setItem('app', name); } catch {}
   scrollTo(0, 0);
   if (name === 'proj') renderHome();
+  dispatchEvent(new CustomEvent('app-switch', {detail: name}));
 }
 document.addEventListener('click', e => { const b = e.target.closest('.tabs button'); if (b) switchApp(b.dataset.app); });
 
