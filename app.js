@@ -104,12 +104,13 @@ function wrap(ctx, text, maxW) {
 }
 
 // Burn address, unit, time and note into a copy of the photo for sharing.
-async function stamped(it, insp) {
-  const bmp = await createImageBitmap(it.photo);
+const photosOf = it => [it.photo, ...(it.more || [])];
+async function stamped(it, insp, blob = it.photo, part = '') {
+  const bmp = await createImageBitmap(blob);
   const W = bmp.width, pad = Math.round(W * 0.025), fs = Math.max(18, Math.round(W * 0.03));
   const c = document.createElement('canvas'), x = c.getContext('2d');
   x.font = `600 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
-  const head = [it.address || coordText(it) || 'No location', [it.unit, fmtTime(it.created)].filter(Boolean).join(' · ')];
+  const head = [it.address || coordText(it) || 'No location', [it.unit, fmtTime(it.created), part].filter(Boolean).join(' · ')];
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   const noteLines = it.note ? wrap(x, it.note, W - pad * 2).slice(0, 6) : [];
   const fl = catsOf(it);
@@ -218,7 +219,7 @@ function groupBySite(items) {
 
 async function renderItems() {
   const allItems = await sortedItems();
-  for (const u of urls.values()) URL.revokeObjectURL(u);
+  for (const u of urls.values()) [].concat(u).forEach(x => URL.revokeObjectURL(x));
   urls.clear();
   curSites = groupBySite(allItems).map(g => g.site);
   const num = new Map(allItems.map((it, i) => [it.id, i + 1]));
@@ -236,12 +237,15 @@ async function renderItems() {
   const multi = curSites.length > 1;
   $('itemList').innerHTML = items.length ? groups.map(g => (multi ? `<h2 class="site-h">${esc(g.site)} <small>${g.items.length} item${g.items.length === 1 ? '' : 's'}</small></h2>` : '') + g.items.map(it => {
     n = num.get(it.id) - 1;
-    const u = URL.createObjectURL(it.photo); urls.set(it.id, u);
+    const ph = photosOf(it).map(p => URL.createObjectURL(p)); urls.set(it.id, ph);
     const addr = it.address
       ? `<div class="addr">${esc(it.address)}</div>`
       : `<div class="addr pending">${it.lat != null ? 'Address pending · ' + esc(coordText(it)) : 'No location'}</div>`;
     return `<div class="card item${it.flags?.includes('life') ? ' life' : ''}" data-id="${esc(it.id)}">
-      <img src="${u}" alt="Photo ${n + 1}" loading="lazy">
+      <div>
+        <img class="main" src="${ph[0]}" alt="Photo ${n + 1}" loading="lazy" data-view="0">
+        ${ph.length > 1 ? `<div class="thumbs">${ph.slice(1).map((s, i) => i < 2 || ph.length === 4 ? `<img src="${s}" alt="Photo ${n + 1}, ${i + 2}" data-view="${i + 1}">` : '').join('')}${ph.length > 4 ? `<span class="more" data-view="3">+${ph.length - 3}</span>` : ''}</div>` : ''}
+      </div>
       <div>
         ${addr}
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
@@ -275,6 +279,33 @@ $('newForm').addEventListener('submit', async e => {
 
 /* ---------- photo editor ---------- */
 let locPromise = null, editing = null, pendingPhotos = [];
+let edPhotos = [], edSel = 0, edUrls = [];   // photos of the issue being edited
+
+function drawStrip() {
+  edUrls.forEach(u => URL.revokeObjectURL(u));
+  edUrls = edPhotos.map(p => URL.createObjectURL(p));
+  edSel = Math.min(edSel, edPhotos.length - 1);
+  $('prev').src = edUrls[edSel];
+  $('strip').innerHTML = edUrls.map((u, i) => `<div class="th${i === edSel ? ' on' : ''}"><img src="${u}" alt="Photo ${i + 1}" data-i="${i}">${edPhotos.length > 1 ? `<button type="button" data-rm="${i}" aria-label="Remove photo ${i + 1}">×</button>` : ''}</div>`).join('')
+;
+}
+$('addMore').addEventListener('click', e => {
+  const t = e.target.closest('[data-add]'); if (!t) return;
+  const i = $(t.dataset.add === 'cam' ? 'cam2' : 'lib2'); i.value = ''; i.click();
+});
+$('strip').addEventListener('click', async e => {
+  const t = e.target;
+  if (t.dataset.i) { edSel = +t.dataset.i; drawStrip(); }
+  else if (t.dataset.rm) {
+    if (!await ask('Remove this photo from the issue?', {ok: 'Remove'})) return;
+    edPhotos.splice(+t.dataset.rm, 1); drawStrip();
+  }
+});
+for (const id of ['cam2', 'lib2']) $(id).addEventListener('change', async e => {
+  const files = [...e.target.files]; if (!files.length) return;
+  for (const f of files) edPhotos.push(await shrink(f));
+  edSel = edPhotos.length - 1; drawStrip();
+});
 
 $('cam').addEventListener('change', e => { const f = e.target.files[0]; if (f) newItem(f); });
 $('lib').addEventListener('change', async e => {
@@ -328,7 +359,7 @@ $('locRetry').addEventListener('click', () => editing && resolveLocation(editing
 
 function openEditor() {
   const it = editing;
-  $('prev').src = URL.createObjectURL(it.photo);
+  edPhotos = photosOf(it); edSel = 0; drawStrip();
   $('note').value = it.note; $('unit').value = it.unit;
   for (const b of document.querySelectorAll('.flag')) b.setAttribute('aria-pressed', String(!!it.flags?.includes(b.dataset.flag)));
   $('site').value = siteOf(it, cur);
@@ -348,7 +379,7 @@ $('addrEdit').addEventListener('input', e => { e.target.dataset.touched = '1'; }
 
 function closeEditor() {
   stopMic();
-  URL.revokeObjectURL($('prev').src);
+  edUrls.forEach(u => URL.revokeObjectURL(u)); edUrls = []; edPhotos = [];
   $('itemDlg').close();
   editing = null;
 }
@@ -356,6 +387,7 @@ $('itemCancel').addEventListener('click', () => { pendingPhotos = []; closeEdito
 $('itemForm').addEventListener('submit', async e => {
   e.preventDefault();
   const it = editing; if (!it) return;
+  [it.photo, ...it.more] = edPhotos;
   it.note = $('note').value.trim();
   it.unit = $('unit').value.trim();
   it.flags = [...document.querySelectorAll('.flag[aria-pressed=true]')].map(b => b.dataset.flag);
@@ -375,12 +407,27 @@ $('itemForm').addEventListener('submit', async e => {
 
 /* ---------- item actions ---------- */
 $('itemList').addEventListener('click', async e => {
+  const v = e.target.closest('[data-view]');
+  if (v) return openViewer(urls.get(v.closest('.item').dataset.id), +v.dataset.view);
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const id = b.closest('.item').dataset.id;
   const it = await get('items', id); if (!it) return;
   if (b.dataset.act === 'del') {
-    if (await ask('Delete this photo and its notes?', {ok: 'Delete'})) { await del('items', id); renderItems(); }
+    if (await ask('Delete this issue, its photos and notes?', {ok: 'Delete'})) { await del('items', id); renderItems(); }
   } else { editing = it; openEditor(); }
+});
+function openViewer(srcs, start) {
+  $('slides').innerHTML = srcs.map((s, i) => `<div><img src="${s}" alt="Photo ${i + 1} of ${srcs.length}"></div>`).join('');
+  const count = () => { $('viewCount').textContent = srcs.length > 1 ? `${Math.round($('slides').scrollLeft / $('slides').clientWidth) + 1} of ${srcs.length}` : ''; };
+  $('slides').onscroll = count;
+  $('viewDlg').showModal();
+  $('slides').children[start]?.scrollIntoView({inline: 'center'});
+  count();
+}
+$('viewClose').addEventListener('click', () => $('viewDlg').close());
+addEventListener('keydown', e => {
+  if (!$('viewDlg').open || !/Arrow(Left|Right)/.test(e.key)) return;
+  const s = $('slides'); s.scrollBy({left: (e.key === 'ArrowRight' ? 1 : -1) * s.clientWidth, behavior: 'smooth'});
 });
 $('inspList').addEventListener('click', e => {
   const b = e.target.closest('.insp'); if (!b) return;
@@ -467,6 +514,7 @@ function reportText(items, num) {
     if (it.lat != null) lines.push(`Map: https://maps.apple.com/?ll=${it.lat.toFixed(6)},${it.lon.toFixed(6)}`);
     lines.push(`Category: ${catsOf(it).map(f => f.label.toUpperCase()).join(', ')}`);
     lines.push(`Issue: ${it.note || '(none)'}`);
+    if (it.more?.length) lines.push(`Photos: ${it.more.length + 1}`);
     lines.push('');
   });
   }
@@ -486,7 +534,11 @@ $('mShare').addEventListener('click', async () => {
   toast('Preparing photos…', 1500);
   const safe = cur.name.replace(/[^\w-]+/g, '_').slice(0, 40);
   const files = [];
-  for (const it of items) files.push(new File([await stamped(it, cur)], `${safe}_${String(num.get(it.id)).padStart(2, '0')}.jpg`, {type: 'image/jpeg'}));
+  for (const it of items) {
+    const ps = photosOf(it), base = `${safe}_${String(num.get(it.id)).padStart(2, '0')}`;
+    for (const [i, p] of ps.entries())
+      files.push(new File([await stamped(it, cur, p, ps.length > 1 ? `photo ${i + 1} of ${ps.length}` : '')], ps.length > 1 ? `${base}${'abcdefghijklmnopqrstuvwxyz'[i] || '_' + (i + 1)}.jpg` : base + '.jpg', {type: 'image/jpeg'}));
+  }
   const data = {title: cur.name + ' inspection', text: reportText(items, num), files};
   try {
     if (navigator.canShare?.(data)) await navigator.share(data);

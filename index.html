@@ -67,7 +67,23 @@ dialog{border:0;border-radius:18px;padding:0;width:min(640px,100vw - 16px);max-h
 dialog::backdrop{background:rgba(0,0,0,.55)}
 .sheet{padding:16px}
 .sheet h2{margin:0 0 10px;font-size:20px}
-.preview{width:100%;max-height:38vh;object-fit:contain;background:#000;border-radius:12px;display:block}
+.strip{display:flex;gap:8px;overflow-x:auto;margin-top:8px;padding:2px}
+.strip .th{position:relative;flex:none}
+.strip .th img{width:64px;height:64px;object-fit:cover;border-radius:8px;display:block;border:2px solid transparent}
+.strip .th.on img{border-color:var(--accent)}
+.strip .th button{position:absolute;top:-6px;right:-6px;min-height:0;width:24px;height:24px;padding:0;border-radius:50%;font-size:14px;line-height:1;background:#111;color:#fff;border:2px solid #fff}
+.strip .add{flex:none;width:64px;height:64px;min-height:0;padding:0;font-size:12px;line-height:1.2}
+.thumbs{display:flex;gap:4px;margin-top:4px;width:132px}
+.item .thumbs img{width:41px;height:41px;object-fit:cover;border-radius:6px}
+.thumbs .more{width:41px;height:41px;border-radius:6px;background:var(--bg);display:grid;place-items:center;font-weight:700;font-size:14px}
+.item img.main{cursor:zoom-in}
+#viewDlg{width:100vw;max-width:100vw;height:100dvh;max-height:100dvh;border-radius:0;background:#000;color:#fff}
+#viewDlg .slides{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;height:100%}
+#viewDlg .slides>div{flex:none;width:100%;height:100%;scroll-snap-align:center;display:grid;place-items:center;padding:calc(env(safe-area-inset-top) + 56px) 0 calc(env(safe-area-inset-bottom) + 40px)}
+#viewDlg .slides img{max-width:100%;max-height:100%;object-fit:contain}
+#viewDlg .bar{position:absolute;top:calc(env(safe-area-inset-top) + 8px);left:8px;right:8px;display:flex;justify-content:space-between;align-items:center}
+#viewDlg .bar button{background:rgba(255,255,255,.15);color:#fff;border:0}
+.preview{width:100%;max-height:32vh;object-fit:contain;background:#000;border-radius:12px;display:block}
 .loc{display:flex;gap:10px;align-items:center;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-top:12px}
 .loc .dot{width:12px;height:12px;border-radius:50%;background:var(--mute);flex:none}
 .loc.ok .dot{background:var(--ok)}
@@ -81,6 +97,8 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .hidden{display:none!important}
 .report-head{display:none}
 @media print{
+  .thumbs{width:auto;flex-wrap:wrap}
+  .item .thumbs img{width:105px;height:105px}
   header.top,.fab,.actions,.noprint{display:none!important}
   body{background:#fff;color:#000}
   main{padding:0;max-width:none}
@@ -138,6 +156,13 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 <dialog id="itemDlg">
   <form class="sheet" id="itemForm" method="dialog">
     <img id="prev" class="preview" alt="Photo preview">
+    <div class="strip" id="strip"></div>
+    <div class="row" id="addMore" style="margin-top:8px">
+      <button type="button" data-add="cam">📷 Add photo</button>
+      <button type="button" data-add="lib">From library</button>
+    </div>
+    <input id="cam2" type="file" accept="image/*" capture="environment" class="hidden">
+    <input id="lib2" type="file" accept="image/*" multiple class="hidden">
     <div id="loc" class="loc"><span class="dot"></span><div style="flex:1"><div id="locText" class="addr pending">Getting location…</div><div id="locSub" class="meta"></div></div><button type="button" id="locRetry" class="hidden" style="min-height:36px;padding:4px 10px">Retry</button></div>
     <label for="addrEdit">Address (edit if needed)</label>
     <input id="addrEdit" autocomplete="off">
@@ -161,6 +186,12 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
       <button class="primary" id="itemSave" value="ok">Save</button>
     </div>
   </form>
+</dialog>
+
+<!-- Full-screen photo viewer -->
+<dialog id="viewDlg">
+  <div class="slides" id="slides"></div>
+  <div class="bar"><span id="viewCount"></span><button id="viewClose">Done</button></div>
 </dialog>
 
 <!-- Report / menu -->
