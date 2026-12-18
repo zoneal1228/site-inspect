@@ -198,7 +198,8 @@ function show(view) {
   $('selBar').classList.add('hidden'); $('fab').classList.remove('hidden');
   $('fab').disabled = false;
   $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
-  $('title').textContent = view === 'home' ? 'Inspections' : cur.name;
+  $('title').textContent = view === 'home' ? '' : cur.name;
+  $('title').classList.toggle('hidden', view === 'home');
   $('logo').classList.toggle('hidden', view !== 'home');
 }
 
