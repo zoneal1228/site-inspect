@@ -112,12 +112,23 @@ async function stamped(it, insp) {
   const head = [it.address || coordText(it) || 'No location', [it.unit, fmtTime(it.created)].filter(Boolean).join(' · ')];
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   const noteLines = it.note ? wrap(x, it.note, W - pad * 2).slice(0, 6) : [];
-  const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length);
+  const fl = flagsOf(it);
+  const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length + (fl.length ? 1 : 0));
   c.width = W; c.height = bmp.height + band;
   x.drawImage(bmp, 0, 0);
   x.fillStyle = '#1d2b24'; x.fillRect(0, bmp.height, W, band);
   x.fillStyle = '#fff'; x.textBaseline = 'top';
   let y = bmp.height + pad;
+  if (fl.length) {
+    x.font = `800 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
+    let fx = pad;
+    for (const f of fl) {
+      const t = f.label.toUpperCase(), w = x.measureText(t).width + fs * 0.8;
+      x.fillStyle = f.color; x.fillRect(fx, y - fs * 0.12, w, fs * 1.2);
+      x.fillStyle = '#fff'; x.fillText(t, fx + fs * 0.4, y); fx += w + fs * 0.4;
+    }
+    y += lh;
+  }
   x.font = `700 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
   x.fillText(head[0], pad, y, W - pad * 2); y += lh;
   x.font = `400 ${fs}px -apple-system, Helvetica, Arial, sans-serif`;
@@ -126,6 +137,8 @@ async function stamped(it, insp) {
   for (const l of noteLines) { x.fillText(l, pad, y, W - pad * 2); y += lh; }
   return new Promise(res => c.toBlob(res, 'image/jpeg', 0.85));
 }
+const FLAGS = [{k: 'life', label: 'Life Safety', color: '#c4161c'}, {k: 'vendor', label: 'Vendor Needed', color: '#1f5fbf'}];
+const flagsOf = it => FLAGS.filter(f => it.flags?.includes(f.k));
 const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
@@ -146,6 +159,7 @@ function ask(text, {input = null, ok = 'OK'} = {}) {
 let cur = null;            // current inspection
 const urls = new Map();    // item id -> object URL
 let curSites = [];         // site names in the open inspection, in walk order
+let filter = '';          // '' = all, or a flag key
 let selecting = false;     // home screen: picking inspections to combine
 const selected = new Set();
 
@@ -184,6 +198,7 @@ async function renderHome() {
 async function openInsp(id) {
   cur = await get('insp', id);
   if (!cur) return renderHome();
+  filter = '';
   show('detail');
   history.replaceState(null, '', '#' + id);
   await renderItems();
@@ -197,26 +212,35 @@ function groupBySite(items) {
 }
 
 async function renderItems() {
-  const items = (await itemsOf(cur.id)).sort((a, b) => a.created - b.created);
+  const allItems = await sortedItems();
   for (const u of urls.values()) URL.revokeObjectURL(u);
   urls.clear();
-  $('rTitle').textContent = cur.name;
+  curSites = groupBySite(allItems).map(g => g.site);
+  const num = new Map(allItems.map((it, i) => [it.id, i + 1]));
+  const counts = Object.fromEntries(FLAGS.map(f => [f.k, allItems.filter(it => it.flags?.includes(f.k)).length]));
+  if (filter && !counts[filter]) filter = '';
+  const fLabel = FLAGS.find(f => f.k === filter)?.label;
+  $('filters').innerHTML = FLAGS.some(f => counts[f.k]) ? [`<button data-f="" aria-pressed="${!filter}">All ${allItems.length}</button>`,
+    ...FLAGS.filter(f => counts[f.k]).map(f => `<button data-f="${f.k}" aria-pressed="${filter === f.k}">${f.label} ${counts[f.k]}</button>`)].join('') : '';
+  const items = filter ? allItems.filter(it => it.flags?.includes(filter)) : allItems;
   const groups = groupBySite(items);
-  curSites = groups.map(g => g.site);
-  $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`;
-  let n = -1;
-  const multi = groups.length > 1;
+  $('rTitle').textContent = cur.name + (fLabel ? ' — ' + fLabel : '');
+  $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`
+    + FLAGS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('');
+  let n;
+  const multi = curSites.length > 1;
   $('itemList').innerHTML = items.length ? groups.map(g => (multi ? `<h2 class="site-h">${esc(g.site)} <small>${g.items.length} item${g.items.length === 1 ? '' : 's'}</small></h2>` : '') + g.items.map(it => {
-    n++;
+    n = num.get(it.id) - 1;
     const u = URL.createObjectURL(it.photo); urls.set(it.id, u);
     const addr = it.address
       ? `<div class="addr">${esc(it.address)}</div>`
       : `<div class="addr pending">${it.lat != null ? 'Address pending · ' + esc(coordText(it)) : 'No location'}</div>`;
-    return `<div class="card item" data-id="${esc(it.id)}">
+    return `<div class="card item${it.flags?.includes('life') ? ' life' : ''}" data-id="${esc(it.id)}">
       <img src="${u}" alt="Photo ${n + 1}" loading="lazy">
       <div>
         ${addr}
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
+        ${flagsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
         <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
         <div class="actions"><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>
       </div>
@@ -301,6 +325,7 @@ function openEditor() {
   const it = editing;
   $('prev').src = URL.createObjectURL(it.photo);
   $('note').value = it.note; $('unit').value = it.unit;
+  for (const b of document.querySelectorAll('.flag')) b.setAttribute('aria-pressed', String(!!it.flags?.includes(b.dataset.flag)));
   $('site').value = siteOf(it, cur);
   $('siteList').innerHTML = curSites.map(x => `<option value="${esc(x)}">`).join('');
   $('addrEdit').value = it.address; delete $('addrEdit').dataset.touched;
@@ -312,6 +337,8 @@ function openEditor() {
   $('itemSave').textContent = pendingPhotos.length ? `Save & next (${pendingPhotos.length})` : 'Save';
   $('itemDlg').showModal();
 }
+for (const b of document.querySelectorAll('.flag')) b.addEventListener('click', () => b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')));
+$('filters').addEventListener('click', e => { const b = e.target.closest('button[data-f]'); if (b) { filter = b.dataset.f; renderItems(); } });
 $('addrEdit').addEventListener('input', e => { e.target.dataset.touched = '1'; });
 
 function closeEditor() {
@@ -326,6 +353,7 @@ $('itemForm').addEventListener('submit', async e => {
   const it = editing; if (!it) return;
   it.note = $('note').value.trim();
   it.unit = $('unit').value.trim();
+  it.flags = [...document.querySelectorAll('.flag[aria-pressed=true]')].map(b => b.dataset.flag);
   it.site = $('site').value.trim() || cur.name;
   if (it.isNew) try { localStorage.setItem('site:' + cur.id, it.site); } catch {}
   const typed = $('addrEdit').value.trim();
@@ -416,19 +444,23 @@ $('micBtn').addEventListener('click', () => {
 $('menuBtn').addEventListener('click', () => $('menuDlg').showModal());
 $('mClose').addEventListener('click', () => $('menuDlg').close());
 
-function reportText(items) {
-  const lines = [`${cur.name} — Inspection ${fmtDate(cur.created)}`];
+function reportText(items, num) {
+  const fLabel = FLAGS.find(f => f.k === filter)?.label;
+  const lines = [`${cur.name} — Inspection ${fmtDate(cur.created)}${fLabel ? ' — ' + fLabel + ' items only' : ''}`];
   if (cur.inspector) lines.push(`Inspector: ${cur.inspector}`);
+  const sum = FLAGS.map(f => [f, items.filter(it => it.flags?.includes(f.k)).length]).filter(([, c]) => c);
+  if (sum.length) lines.push(sum.map(([f, c]) => `${f.label}: ${c}`).join(' · '));
   lines.push('');
   const groups = groupBySite(items), multi = groups.length > 1;
-  let n = -1;
+  let n;
   for (const g of groups) {
   if (multi) lines.push(`=== ${g.site} (${g.items.length}) ===`, '');
   g.items.forEach(it => {
-    n++;
+    n = num.get(it.id) - 1;
     lines.push(`#${n + 1}${it.unit ? ' — ' + it.unit : ''} — ${fmtTime(it.created)}`);
     lines.push(`Location: ${it.address || coordText(it) || 'not recorded'}`);
     if (it.lat != null) lines.push(`Map: https://maps.apple.com/?ll=${it.lat.toFixed(6)},${it.lon.toFixed(6)}`);
+    if (flagsOf(it).length) lines.push(`Flags: ${flagsOf(it).map(f => f.label.toUpperCase()).join(', ')}`);
     lines.push(`Issue: ${it.note || '(none)'}`);
     lines.push('');
   });
@@ -437,14 +469,20 @@ function reportText(items) {
 }
 const sortedItems = async () => groupBySite((await itemsOf(cur.id)).sort((a, b) => a.created - b.created)).flatMap(g => g.items);
 
+// What Share/Copy send: the items under the active filter, numbered as in the full report.
+async function reportItems() {
+  const all = await sortedItems();
+  const num = new Map(all.map((it, i) => [it.id, i + 1]));
+  return {items: filter ? all.filter(it => it.flags?.includes(filter)) : all, num};
+}
 $('mShare').addEventListener('click', async () => {
-  const items = await sortedItems();
+  const {items, num} = await reportItems();
   if (!items.length) return toast('No photos to share yet');
   toast('Preparing photos…', 1500);
   const safe = cur.name.replace(/[^\w-]+/g, '_').slice(0, 40);
   const files = [];
-  for (const [n, it] of items.entries()) files.push(new File([await stamped(it, cur)], `${safe}_${String(n + 1).padStart(2, '0')}.jpg`, {type: 'image/jpeg'}));
-  const data = {title: cur.name + ' inspection', text: reportText(items), files};
+  for (const it of items) files.push(new File([await stamped(it, cur)], `${safe}_${String(num.get(it.id)).padStart(2, '0')}.jpg`, {type: 'image/jpeg'}));
+  const data = {title: cur.name + ' inspection', text: reportText(items, num), files};
   try {
     if (navigator.canShare?.(data)) await navigator.share(data);
     else if (navigator.share) await navigator.share({title: data.title, text: data.text});
@@ -452,7 +490,7 @@ $('mShare').addEventListener('click', async () => {
   } catch (err) { if (err.name !== 'AbortError') toast('Share failed: ' + err.message); }
 });
 $('mCopy').addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(reportText(await sortedItems())); toast('Notes copied'); }
+  try { await navigator.clipboard.writeText((({items, num}) => reportText(items, num))(await reportItems())); toast('Notes copied'); }
   catch { toast('Copy failed'); }
 });
 $('mPrint').addEventListener('click', () => { $('menuDlg').close(); setTimeout(() => window.print(), 300); });
