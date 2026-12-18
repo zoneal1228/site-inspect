@@ -171,6 +171,7 @@ const siteOf = (it, insp) => it.site || insp?.name || '';
 const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed(5)}` : '';
 
 /* ---------- UI helpers ---------- */
+const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
 function toast(msg, ms = 2600, action) {
   document.querySelectorAll('.toast').forEach(x => x.remove());  // one message at a time
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
@@ -182,7 +183,7 @@ function toast(msg, ms = 2600, action) {
 }
 function ask(text, {input = null, ok = 'OK'} = {}) {
   const d = $('askDlg'), inp = $('askInput');
-  $('askText').textContent = text; $('askYes').textContent = ok;
+  $('askText').textContent = text; $('askYes').textContent = ok; $('askYes').className = /^(Delete|Remove)/.test(ok) ? 'danger' : 'primary';
   inp.classList.toggle('hidden', input === null); inp.value = input ?? '';
   d.returnValue = ''; d.showModal(); if (input !== null) inp.focus();
   return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'yes' ? (input !== null ? inp.value.trim() : true) : null), {once: true}));
@@ -204,7 +205,7 @@ function show(view) {
   $('combineBtn').classList.add('hidden');
   $('selBar').classList.add('hidden'); $('fab').classList.remove('hidden');
   $('fab').disabled = false;
-  $('fab').textContent = view === 'home' ? '+ New inspection' : '📷  Add photo';
+  $('fab').innerHTML = view === 'home' ? ic('plus') + 'New inspection' : ic('camera') + 'Add photo';
   $('title').textContent = view === 'home' ? '' : cur.name;
   $('title').classList.toggle('hidden', view === 'home');
   $('logo').classList.toggle('hidden', view !== 'home');
@@ -230,14 +231,14 @@ async function renderHome() {
     $('selComb').disabled = selected.size < 2;
   }
   $('inspList').innerHTML = (selecting ? `<p class="hint" style="margin:0 0 12px">Tap inspections to select them, then Delete or Combine.</p>` : '') + (list.length ? list.map(i => `
-    <div class="sw" data-id="${esc(i.id)}">${selecting ? '' : `<div class="sw-acts" aria-hidden="true"><button class="pdf" data-sw="pdf" tabindex="-1">Share PDF</button><button class="del" data-sw="del" tabindex="-1">Delete</button></div>`}
+    <div class="sw" data-id="${esc(i.id)}">${selecting ? '' : `<div class="sw-acts" aria-hidden="true"><button class="pdf" data-sw="pdf" tabindex="-1">${ic('doc')}Share PDF</button><button class="del" data-sw="del" tabindex="-1">${ic('trash')}Delete</button></div>`}
     <button class="card insp${selected.has(i.id) ? ' sel' : ''}" data-id="${esc(i.id)}"${selecting ? ` aria-pressed="${selected.has(i.id)}"` : ''}>
-      ${selecting ? `<span class="check">${selected.has(i.id) ? '✓' : ''}</span>` : ''}
+      ${selecting ? `<span class="check">${selected.has(i.id) ? ic('check') : ''}</span>` : ''}
       ${coverOf(i)?.img ? `<img class="cover" src="${esc(coverOf(i).img)}" alt="" loading="lazy" onerror="this.remove()">` : ''}
       <span><b>${esc(i.name)}</b>${i.title ? `<span class="ttl">${esc(i.title)}</span>` : ''}<small>${esc(fmtDate(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}${siteCount(i) > 1 ? ' · ' + siteCount(i) + ' sites' : ''}</small></span>
-      <span class="n">${count(i.id)}</span>
+      <span class="n">${count(i.id)}</span>${selecting ? '' : ic('chev-r').replace('class="ic"', 'class="ic chev"')}
     </button></div>`).join('')
-    : `<div class="empty"><p style="font-size:18px;font-weight:600">No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
+    : `<div class="empty"><div class="eic">${ic('building')}</div><p>No inspections yet</p><p>Tap <b>New inspection</b> to start a walk.</p></div>`);
 }
 
 async function openInsp(id) {
@@ -293,11 +294,11 @@ async function renderItems() {
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
         ${catsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
         <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
-        <div class="actions"><button data-act="edit">Edit</button><button data-act="del">Delete</button></div>
+        <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
       </div>
     </div>`;
   }).join('')).join('')
-    : `<div class="empty"><p style="font-size:18px;font-weight:600">No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;
+    : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;
 }
 
 /* ---------- new inspection ---------- */
@@ -660,11 +661,11 @@ $('micBtn').addEventListener('click', () => {
       ? 'Microphone blocked here. Use the 🎤 on your keyboard instead.'
       : 'Dictation stopped (' + ev.error + '). Tap to try again, or use the keyboard 🎤.';
   };
-  rec.onend = () => { rec = null; $('micBtn').classList.remove('on'); $('micBtn').textContent = '🎤 Dictate'; ta.value = ta.value.trim(); };
+  rec.onend = () => { rec = null; $('micBtn').classList.remove('on'); $('micBtn').innerHTML = ic('mic') + 'Dictate'; ta.value = ta.value.trim(); };
   try {
     rec.start();
     $('micHint').textContent = '';
-    $('micBtn').classList.add('on'); $('micBtn').textContent = '■ Stop dictating';
+    $('micBtn').classList.add('on'); $('micBtn').innerHTML = ic('stop') + 'Stop dictating';
   } catch { rec = null; $('micHint').textContent = 'Dictation unavailable. Use the 🎤 on your keyboard.'; }
 });
 
