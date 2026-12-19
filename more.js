@@ -163,6 +163,7 @@ async function gather() {
     if (!map.has(k)) map.set(k, {name: propOf(key)?.name || key, prop: propOf(key), open: [], fixed: 0, life: 0, projects: [], insps: new Set(), last: 0, quote: 0, cost: 0});
     return map.get(k);
   };
+  for (const pr of PROPS) at(pr.name);   // every McKinley community, even with nothing logged yet
   for (const it of items) {
     const insp = im.get(it.inspId); if (!insp) continue;
     const p = at(it.site || insp.name); if (!p) continue;
@@ -179,15 +180,24 @@ async function gather() {
   return [...map.values()];
 }
 let pquery = '', curP = null;
+// State and city come from the community's page address on mckinley.com (…/apartments/florida/orlando/…).
+const STATES = {florida: 'Florida', michigan: 'Michigan'};
+const where = p => { const m = p.prop?.url?.match(/apartments\/([^/]+)\/([^/]+)\//); if (!m) return {state: 'Other', city: ''};
+  const cap = w => w.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  return {state: STATES[m[1]] || cap(m[1]), city: cap(m[2])}; };
 async function renderProps() {
-  const list = (await gather()).filter(p => !pquery || p.name.toLowerCase().includes(pquery.toLowerCase()))
-    .sort((a, b) => (b.life - a.life) || (b.open.length + b.projects.length - a.open.length - a.projects.length) || (b.last - a.last));
-  $('pr-list').innerHTML = list.length ? list.map(p => `<button class="card pcard" data-name="${esc(p.name)}">
+  const q = pquery.toLowerCase();
+  const list = (await gather()).filter(p => !q || [p.name, p.prop?.address, where(p).city, where(p).state].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const groups = new Map();
+  for (const p of list) { const st = where(p).state; if (!groups.has(st)) groups.set(st, []); groups.get(st).push(p); }
+  const order = [...groups.keys()].sort((a, b) => (a === 'Other') - (b === 'Other') || a.localeCompare(b));
+  $('pr-list').innerHTML = list.length ? order.map(st => `<h3 class="sec-h">${esc(st)} <small class="cnt">${groups.get(st).length}</small></h3>` + groups.get(st).map(p => `<button class="card pcard" data-name="${esc(p.name)}">
       ${p.prop?.img ? `<img src="${esc(p.prop.img)}" alt="" loading="lazy" onerror="this.remove()">` : `<span class="pimg">${ic('building')}</span>`}
       <span class="pb"><b>${esc(p.name)}</b>
         <span class="stats"><span class="${p.open.length ? 'warn' : ''}">${p.open.length} open issue${p.open.length === 1 ? '' : 's'}</span>${p.life ? `<span class="bad">${p.life} life safety</span>` : ''}<span>${p.projects.length} active project${p.projects.length === 1 ? '' : 's'}</span></span>
-        <small>${p.last ? 'Last inspection ' + fmtDate(p.last) : 'No inspections yet'}</small></span>${ic('chev-r').replace('class="ic"', 'class="ic chev"')}
-    </button>`).join('')
+        <small>${[where(p).city, p.last ? 'Last inspection ' + fmtDate(p.last) : 'No inspections yet'].filter(Boolean).join(' · ')}</small></span>${ic('chev-r').replace('class="ic"', 'class="ic chev"')}
+    </button>`).join('')).join('')
     : `<div class="empty"><div class="eic">${ic('building')}</div><p>${pquery ? 'Nothing matches' : 'No properties yet'}</p><p>${pquery ? '' : 'Properties show up here once they have an inspection or a project.'}</p></div>`;
 }
 $('pr-search').addEventListener('input', e => { pquery = e.target.value.trim(); renderProps(); });
