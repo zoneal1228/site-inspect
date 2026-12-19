@@ -970,7 +970,15 @@ async function backfill() {
 addEventListener('online', backfill);
 
 /* ---------- boot ---------- */
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator) {
+  // Check for a new version every time the app opens or comes back on screen, and reload once when it arrives.
+  const hadSW = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
+  navigator.serviceWorker.register('sw.js', {updateViaCache: 'none'}).then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
 const startId = location.hash.slice(1);
 (startId ? openInsp(startId) : renderHome()).then(backfill).catch(err => {
   document.querySelector('main').innerHTML = `<div class="empty">Storage unavailable: ${esc(err.message)}</div>`;
