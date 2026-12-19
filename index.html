@@ -119,6 +119,25 @@ label{display:block;font-size:13px;font-weight:600;letter-spacing:.04em;text-tra
 .backup.due{box-shadow:0 0 0 2px var(--accent) inset,var(--shadow)}
 .backup.due .backup-h .ic{color:var(--accent)}
 
+/* Claude photo review */
+#aiDlg .ai-top{display:flex;gap:12px;align-items:flex-start;margin:0 0 14px}
+#aiDlg .ai-top img:not([src]){display:none}
+#aiDlg .ai-top img{width:84px;height:84px;object-fit:cover;border-radius:10px;flex:none;background:var(--line)}
+.ai-ctx{font-size:14px;color:var(--mute);line-height:1.35;overflow:hidden;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical}
+.ai-ctx b{color:var(--ink);display:block;font-size:15px}
+.ai-steps{margin:0 4px 12px;padding-left:22px;line-height:1.5}
+.ai-busy{display:flex;align-items:center;gap:12px;padding:18px 6px;color:var(--mute);font-size:15px}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--brand);flex:none;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ai-out{background:var(--card,#fff);border:1px solid var(--line);border-radius:12px;padding:6px 16px 10px;font-size:16px;line-height:1.45;-webkit-user-select:text;user-select:text}
+.ai-out h3,.ai-out h4{font-family:var(--head);font-weight:600;font-size:17px;margin:14px 0 4px;color:var(--brand)}
+.ai-out p{margin:6px 0}.ai-out ul,.ai-out ol{margin:4px 0;padding-left:22px}.ai-out li{margin:3px 0}
+.ai-out b{font-weight:600}.ai-out p>b:first-child{color:var(--brand)}
+.ai-err{color:var(--red);font-weight:500}
+.linkish{background:none!important;box-shadow:none!important;border:0;color:var(--brand);font-size:14px;min-height:36px;width:100%;margin-top:4px}
+#viewDlg .bar-r,.vbar .bar-r{display:flex;gap:8px}
+#viewDlg .bar .ic,#pj-viewDlg .vbar .ic{width:18px;height:18px;margin-right:6px}
+
 /* Detail */
 .insp-sub{display:flex;flex-direction:column;gap:2px;margin:6px 4px 16px}
 .insp-sub b{font-family:var(--head);font-size:32px;font-weight:300;line-height:1.15}
@@ -319,7 +338,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.5-2h7L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol><symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M4 7l8 6 8-6"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.5-2h7L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol><symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/></symbol><symbol id="i-mail" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M4 7l8 6 8-6"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol><symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
 <div id="inspApp">
 <header class="top">
   <div class="hl"><button id="back" class="ghost hidden" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg>Back</button></div>
@@ -349,7 +368,12 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 36</p>
+    <div class="card backup noprint" id="aiCard">
+      <div class="backup-h"><svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg>Claude photo review<span class="sdot" id="aiDot"></span></div>
+      <p class="meta" id="aiInfo" style="margin:4px 0 10px">Tap <b>Ask Claude</b> on any issue or project photo for repair guidance.</p>
+      <div class="row"><button id="aiSet">Set up</button></div>
+    </div>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 37</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -436,7 +460,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <!-- Full-screen photo viewer -->
 <dialog id="viewDlg">
   <div class="slides" id="slides"></div>
-  <div class="bar"><span id="viewCount"></span><button id="viewClose">Done</button></div>
+  <div class="bar"><span id="viewCount"></span><span class="bar-r"><button id="viewAi" class="hidden"><svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg>Ask Claude</button><button id="viewClose">Done</button></span></div>
 </dialog>
 
 <!-- Report / menu -->
@@ -657,7 +681,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <dialog id="pj-viewDlg">
   <div class="vw">
     <img id="pj-viewImg" alt="">
-    <div class="vbar"><span id="pj-viewN"></span><button id="pj-viewClose">Done</button></div>
+    <div class="vbar"><span id="pj-viewN"></span><span class="bar-r"><button id="pj-viewAi" class="hidden"><svg class="ic" aria-hidden="true"><use href="#i-spark"/></svg>Ask Claude</button><button id="pj-viewClose">Done</button></span></div>
     <button class="nav prev" id="pj-viewPrev" aria-label="Previous photo"><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg></button>
     <button class="nav next" id="pj-viewNext" aria-label="Next photo"><svg class="ic" aria-hidden="true"><use href="#i-chev-r"/></svg></button>
   </div>
@@ -671,6 +695,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </dialog>
 
 <script src="sheets.js"></script>
+<script src="ai.js"></script>
 <script src="swipe.js"></script>
 <script src="props.js"></script>
 <script src="app.js"></script>

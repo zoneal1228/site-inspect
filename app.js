@@ -301,7 +301,7 @@ async function renderItems() {
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
         ${catsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
         <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
-        <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
+        <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="ai">${ic('spark')}Ask Claude</button><button data-act="del">${ic('trash')}Delete</button></div>
       </div>
     </div>`;
   }).join('')).join('')
@@ -517,7 +517,7 @@ $('itemForm').addEventListener('submit', async e => {
 /* ---------- item actions ---------- */
 $('itemList').addEventListener('click', async e => {
   const v = e.target.closest('[data-view]');
-  if (v) return openViewer(urls.get(v.closest('.item').dataset.id), +v.dataset.view);
+  if (v) return openViewer(urls.get(v.closest('.item').dataset.id), +v.dataset.view, v.closest('.item').dataset.id);
   const b = e.target.closest('button[data-act]'); if (!b) return;
   const id = b.closest('.item').dataset.id;
   const it = await get('items', id); if (!it) return;
@@ -526,9 +526,40 @@ $('itemList').addEventListener('click', async e => {
       await del('items', id); renderItems();
       toast('Issue deleted', 8000, {label: 'Undo', run: async () => { await put('items', it); if (cur?.id === it.inspId) renderItems(); }});
     }
-  } else { editing = it; openEditor(); }
+  } else if (b.dataset.act === 'ai') askClaude(it, 0);
+  else { editing = it; openEditor(); }
 });
-function openViewer(srcs, start) {
+
+/* ---------- Ask Claude about an issue's photo (ai.js) ---------- */
+function issueContext(it) {
+  const p = propOf(siteOf(it, cur));
+  return [
+    `Property: ${siteOf(it, cur)}${p ? ' (' + p.address + ')' : ''}`,
+    it.unit && `Unit / area: ${it.unit}`,
+    it.address && `Photo location: ${it.address}`,
+    cur?.title && `Inspection: ${cur.title}`,
+    `Labels: ${catsOf(it).map(f => f.label).join(', ')}`,
+    `Inspector's note: ${it.note || '(none)'}`,
+    `Photographed: ${fmtTime(it.created)}`,
+  ].filter(Boolean).join('\n');
+}
+function askClaude(it, i) {
+  const photos = photosOf(it);
+  ClaudeReview.open({
+    blob: photos[i] || photos[0],
+    context: issueContext(it),
+    title: [siteOf(it, cur), it.unit, it.note].filter(Boolean).join(' · ').slice(0, 140),
+    save: {label: 'Add to issue notes', run: async text => {
+      const fresh = await get('items', it.id) || it;
+      fresh.note = [fresh.note, `Claude review (${fmtDate(Date.now())}):\n${text}`].filter(Boolean).join('\n\n');
+      await put('items', fresh); await renderItems(); toast('Added to the issue notes');
+    }},
+  });
+}
+let viewItem = null;
+function openViewer(srcs, start, itemId) {
+  viewItem = itemId || null;
+  $('viewAi').classList.toggle('hidden', !viewItem);
   $('slides').innerHTML = srcs.map((s, i) => `<div><img src="${s}" alt="Photo ${i + 1} of ${srcs.length}"></div>`).join('');
   const count = () => { $('viewCount').textContent = srcs.length > 1 ? `${Math.round($('slides').scrollLeft / $('slides').clientWidth) + 1} of ${srcs.length}` : ''; };
   $('slides').onscroll = count;
@@ -537,6 +568,11 @@ function openViewer(srcs, start) {
   count();
 }
 $('viewClose').addEventListener('click', () => $('viewDlg').close());
+$('viewAi').addEventListener('click', async () => {
+  const it = viewItem && await get('items', viewItem); if (!it) return;
+  const i = Math.round($('slides').scrollLeft / $('slides').clientWidth);
+  $('viewDlg').close(); askClaude(it, i);
+});
 addEventListener('keydown', e => {
   if (!$('viewDlg').open || !/Arrow(Left|Right)/.test(e.key)) return;
   const s = $('slides'); s.scrollBy({left: (e.key === 'ArrowRight' ? 1 : -1) * s.clientWidth, behavior: 'smooth'});
@@ -951,4 +987,15 @@ const startId = location.hash.slice(1);
 (startId ? openInsp(startId) : renderHome()).then(backfill).catch(err => {
   document.querySelector('main').innerHTML = `<div class="empty">Storage unavailable: ${esc(err.message)}</div>`;
 });
+/* ---------- Claude photo review settings card ---------- */
+function drawAiCard() {
+  const on = window.ClaudeReview?.hasKey();
+  $('aiDot').className = 'sdot' + (on ? ' ok' : '');
+  $('aiSet').textContent = on ? 'Change key' : 'Set up';
+  $('aiInfo').innerHTML = on ? 'Ready. Tap <b>Ask Claude</b> on any issue or project photo for repair guidance.'
+    : 'Get repair guidance on any photo. Needs a Claude API key (one-time setup).';
+}
+$('aiSet').addEventListener('click', () => ClaudeReview.settings());
+addEventListener('claude-key', drawAiCard);
+drawAiCard();
 }
