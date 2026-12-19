@@ -27,7 +27,8 @@ body{background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMac
 .ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-4px}
 
 /* Header: frosted brand bar */
-header.top{background:var(--brand);color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 8px 8px;position:sticky;top:0;z-index:5;display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr);gap:6px;align-items:center;min-height:calc(env(safe-area-inset-top) + 56px)}
+header.top{background:var(--brand);color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 8px 8px;position:fixed;top:0;left:0;right:0;z-index:5;display:grid;grid-template-columns:minmax(max-content,1fr) minmax(0,max-content) minmax(max-content,1fr);gap:6px;align-items:center;height:calc(env(safe-area-inset-top) + 56px)}
+body{padding-top:calc(env(safe-area-inset-top) + 56px)}
 header.top button{white-space:nowrap;min-height:40px;padding:8px 10px;font-size:17px;font-weight:500;background:transparent;border:0;color:#fff;display:inline-flex;align-items:center;gap:2px;border-radius:10px}
 header.top button:active{background:rgba(255,255,255,.14)}
 header.top #back .ic{width:24px;height:24px;stroke-width:2.4;margin-left:-4px}
@@ -221,6 +222,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   .thumbs{width:auto;flex-wrap:wrap}
   .item .thumbs img{width:105px;height:105px}
   header.top,.fab,.selbar,.actions,.noprint{display:none!important}
+  body{padding-top:0}
   body::after{display:none}
   body{background:#fff;color:#000}
   main{padding:0;max-width:none}
