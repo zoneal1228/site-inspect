@@ -43,8 +43,8 @@ let man;
 async function load() {
   if (!key) return askKey();
   try { man = await api('manifest'); } catch (e) { return e.message === 'key' ? askKey('That key did not work.') : ($m.innerHTML = `<h1>Can't load</h1><p>${esc(e.message)}</p>`); }
-  const insps = (await Promise.all(Object.keys(man.insp).map(id => api('insp/' + id)))).sort((a, b) => b.created - a.created);
-  window.items = await Promise.all(Object.keys(man.items).map(id => api('item/' + id)));
+  const insps = (await Promise.all(Object.keys(man.insp).map(id => api('rec/insp/' + id)))).sort((a, b) => b.created - a.created);
+  window.items = await Promise.all(Object.keys(man.items).map(id => api('rec/items/' + id)));
   $m.innerHTML = `<h1>Inspections</h1>` + (insps.length ? insps.map(i => `<div class="card insp" data-id="${esc(i.id)}"><div><b>${esc(i.name)}</b><div class="ttl">${esc(i.title)}</div><div class="mute">${esc(fmt(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}</div></div><b>${items.filter(x => x.inspId === i.id).length}</b></div>`).join('') : '<p class="mute">Nothing synced yet.</p>');
   $m.querySelectorAll('.insp').forEach(el => el.onclick = () => show(insps.find(i => i.id === el.dataset.id)));
 }

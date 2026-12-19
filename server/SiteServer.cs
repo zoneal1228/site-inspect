@@ -16,8 +16,9 @@ public static class SiteServer
     static readonly object LogLock = new object();
     static readonly object WriteLock = new object();
     static readonly Regex IdRx = new Regex("^[A-Za-z0-9_-]{1,80}$");
-    static readonly Regex UpdRx = new Regex("\"updated\"\\s*:\\s*(\\d+)");
+    static readonly Regex UpdRx = new Regex("\"_v\"\\s*:\\s*(\\d+)");
     static readonly Regex SigRx = new Regex("\"photoSig\"\\s*:\\s*\"([^\"]*)\"");
+    static readonly string[] Kinds = { "insp", "items", "projects", "updates" };
     const int MaxBody = 40 * 1024 * 1024;
 
     public static void Run(string dataDir, string key, string webDir, int port)
@@ -189,7 +190,7 @@ public static class SiteServer
         if (what == "manifest" && r.Method == "GET")
         {
             var sb = new StringBuilder("{");
-            foreach (string kind in new[] { "insp", "items" })
+            foreach (string kind in Kinds)
             {
                 sb.Append('"').Append(kind).Append("\":{");
                 bool first = true;
@@ -207,7 +208,7 @@ public static class SiteServer
             }
             sb.Append("\"trash\":[");
             bool f1 = true;
-            foreach (string kind in new[] { "insp", "items" })
+            foreach (string kind in Kinds)
                 foreach (string f in Directory.GetFiles(Dir(Path.Combine("trash", kind)), "*.json"))
                 {
                     if (!f1) sb.Append(',');
@@ -219,9 +220,10 @@ public static class SiteServer
             return;
         }
 
-        if ((what == "insp" || what == "item") && p.Length == 2 && IdRx.IsMatch(p[1]))
+        if (what == "rec" && p.Length == 3 && Array.IndexOf(Kinds, p[1]) >= 0 && IdRx.IsMatch(p[2]))
         {
-            string kind = what == "insp" ? "insp" : "items";
+            string kind = p[1];
+            p = new[] { what, p[2] };
             string file = Path.Combine(Dir(kind), p[1] + ".json");
             lock (WriteLock)
             {
@@ -238,7 +240,7 @@ public static class SiteServer
                     WriteAtomic(file, r.Body);
                     string trashed = Path.Combine(Data, "trash", kind, p[1] + ".json");
                     if (File.Exists(trashed)) File.Delete(trashed);
-                    if (kind == "items")
+                    if (kind == "items" || kind == "updates")
                     {
                         // Drop photos beyond the item's current count.
                         Match pc = Regex.Match(txt, "\"photoCount\"\\s*:\\s*(\\d+)");
@@ -260,7 +262,7 @@ public static class SiteServer
                 {
                     // Deleted on the phone: kept in data\trash on the PC, never erased.
                     ToTrash(file, kind);
-                    if (kind == "items")
+                    if (kind == "items" || kind == "updates")
                         foreach (string ph in Directory.GetFiles(Dir("photos"), p[1] + "-*.jpg")) ToTrash(ph, "photos");
                     Send(s, 200, "application/json", J("{\"ok\":true}"));
                     return;
