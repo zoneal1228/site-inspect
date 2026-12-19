@@ -273,6 +273,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .pj .sec-h{font-family:var(--head);font-size:22px;font-weight:500;margin:26px 4px 10px}
 .pj .upd .when{font-size:13px;color:var(--mute);font-weight:600}
 .pj .upd .txt{margin-top:4px;white-space:pre-wrap}
+.pj .base-h{font-family:var(--head);font-weight:500;font-size:17px;margin-top:12px}
 .pj .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin-top:10px}
 .pj .pics img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block;cursor:zoom-in;background:var(--fill)}
 .pj textarea{min-height:140px}
@@ -515,6 +516,15 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <input id="pj-pNext" autocomplete="off" placeholder="What happens next, and who owns it">
     <label for="pj-pDesc">Details (optional)</label>
     <textarea id="pj-pDesc" placeholder="Scope, vendor, budget, contacts…" style="min-height:90px"></textarea>
+    <label>Baseline photos (optional)</label>
+    <div class="hint" style="margin:0 4px 8px">Photos of how things look at the start, for before-and-after.</div>
+    <div class="row addph">
+      <button type="button" id="pj-pCam"><svg class="ic" aria-hidden="true"><use href="#i-camera"/></svg>Take photo</button>
+      <button type="button" id="pj-pLib"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>From library</button>
+    </div>
+    <input id="pj-pCamIn" type="file" accept="image/*" capture="environment" class="hidden">
+    <input id="pj-pLibIn" type="file" accept="image/*" multiple class="hidden">
+    <div class="strip" id="pj-pStrip"></div>
     <div class="row foot"><button type="button" id="pj-projCancel">Cancel</button><button class="primary" value="save">Save</button></div>
   </form>
 </dialog>

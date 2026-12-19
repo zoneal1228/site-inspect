@@ -4,8 +4,8 @@
 'use strict';
 {
 const KINDS = ['insp', 'items', 'projects', 'updates'];      // parents before children
-const photosOf = (kind, r) => kind === 'items' ? [r.photo, ...(r.more || [])].filter(Boolean) : kind === 'updates' ? (r.photos || []) : [];
-const withPhotos = (kind, r, blobs) => kind === 'items' ? {...r, photo: blobs[0] || null, more: blobs.slice(1)} : kind === 'updates' ? {...r, photos: blobs} : r;
+const photosOf = (kind, r) => kind === 'items' ? [r.photo, ...(r.more || [])].filter(Boolean) : kind === 'updates' || kind === 'projects' ? (r.photos || []) : [];
+const withPhotos = (kind, r, blobs) => kind === 'items' ? {...r, photo: blobs[0] || null, more: blobs.slice(1)} : kind === 'updates' || kind === 'projects' ? {...r, photos: blobs} : r;
 const sigOf = blobs => blobs.map(b => b.size).join('.');
 const stores = () => window.SyncStores || {};
 
@@ -66,7 +66,7 @@ async function run() {
         for (let i = 0; i < blobs.length; i++) await call(c, 'PUT', `photo/${encodeURIComponent(r.id)}/${i}`, blobs[i], 'image/jpeg');
       const rec = {...r, _v: v};
       if (kind === 'items') { delete rec.photo; delete rec.more; }
-      if (kind === 'updates') delete rec.photos;
+      if (kind === 'updates' || kind === 'projects') delete rec.photos;
       if (blobs.length) { rec.photoCount = blobs.length; rec.photoSig = sig; }
       await call(c, 'PUT', `rec/${kind}/${encodeURIComponent(r.id)}`, JSON.stringify(rec), 'application/json');
     }

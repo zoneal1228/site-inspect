@@ -130,7 +130,7 @@ async function renderHome() {
   }
   if (!list.length) { $('list').innerHTML = `<div class="empty">Nothing matches.</div>`; return; }
   $('list').innerHTML = list.map(p => {
-    const u = last.get(p.id), pic = u?.photos?.[0];
+    const u = last.get(p.id), pic = u?.photos?.[0] || p.photos?.[0];
     return `<button class="card proj" data-id="${p.id}">
       <div class="t"><b>${esc(p.name)}</b>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span></div>
       ${p.property ? `<span class="prop">${esc(p.property)}</span>` : ''}
@@ -160,9 +160,11 @@ async function renderDetail() {
       </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}</div>` : ''}
     <div class="nextc"><b>Next step:</b> ${p.nextStep ? esc(p.nextStep) : '<span style="color:var(--mute)">None set</span>'}</div>
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
+    ${p.photos?.length ? `<div class="base-h">Baseline photos (${p.photos.length})</div><div class="pics" id="pj-basePics">${p.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Baseline photo ${i + 1}">`).join('')}</div>` : ''}
     <div class="actions"><button id="pj-dEdit">${ic('pencil')}Edit</button><button id="pj-dPdf">${ic('share')}Share PDF</button></div>
     <div class="meta" style="margin-top:10px">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
   $('dEdit').onclick = () => openProjDlg(cur);
+  if ($('basePics')) $('basePics').onclick = e => { if (e.target.matches('img')) openViewer(cur.photos, +e.target.dataset.i); };
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
   $('updH').textContent = ups.length ? `Updates (${ups.length})` : 'Updates';
   $('updates').innerHTML = ups.length ? ups.map(u => `
@@ -189,9 +191,22 @@ addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden
 
 /* ---------- project dialog ---------- */
 $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
-let editing = null;
+let editing = null, basePhotos = [];
+function drawBase() {
+  $('pStrip').innerHTML = basePhotos.map((b, i) => `<div class="th"><img src="${urlFor(b)}" alt="Baseline photo ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
+}
+$('pStrip').onclick = e => { const b = e.target.closest('button'); if (b) { basePhotos.splice(+b.dataset.i, 1); drawBase(); } };
+$('pCam').onclick = () => $('pCamIn').click();
+$('pLib').onclick = () => $('pLibIn').click();
+for (const id of ['pCamIn', 'pLibIn']) $(id).addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  const save = $('projForm').querySelector('button.primary'); save.disabled = true;
+  try { for (const f of files) basePhotos.push(await shrink(f)); }
+  catch (err) { toast('Could not read a photo: ' + err.message); }
+  save.disabled = false; drawBase();
+});
 function openProjDlg(p) {
-  editing = p;
+  editing = p; basePhotos = [...(p?.photos || [])]; drawBase();
   $('projH').textContent = p ? 'Edit project' : 'New project';
   $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
   $('pNext').value = p?.nextStep || ''; $('pDesc').value = p?.desc || '';
@@ -205,7 +220,7 @@ $('projForm').addEventListener('submit', async e => {
   const typed = $('pProp').value.trim();
   const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
     name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
-    priority: $('pPrio').checked ? 1 : 0, nextStep: $('pNext').value.trim(), desc: $('pDesc').value.trim(), updated: Date.now(),
+    priority: $('pPrio').checked ? 1 : 0, nextStep: $('pNext').value.trim(), desc: $('pDesc').value.trim(), photos: basePhotos, updated: Date.now(),
   });
   await put('projects', p);
   $('projDlg').close();
@@ -345,6 +360,18 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     doc.setFont('helvetica', style); doc.setFontSize(size); color();
     for (const l of doc.splitTextToSize(text, CW - indent)) { need(lh); doc.text(l, M + indent, y + size); y += lh; }
   };
+  const grid = async (blobs, indent) => {
+    const imgs = await Promise.all(blobs.map(b => pdfImage(b)));
+    const S = 120, G = 8, per = Math.floor((CW - indent + G) / (S + G));
+    for (let i = 0; i < imgs.length; i += per) {
+      y += 4; need(S);
+      imgs.slice(i, i + per).forEach((im, j) => {
+        const k = Math.min(S / im.w, S / im.h);
+        doc.addImage(im.url, 'JPEG', M + indent + j * (S + G) + (S - im.w * k) / 2, y + (S - im.h * k) / 2, im.w * k, im.h * k);
+      });
+      y += S;
+    }
+  };
   const sorted = [...projects].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.priority - a.priority) || (b.updated - a.updated));
 
   // Cover header
@@ -402,24 +429,14 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
     lines(`Started ${fmtDate(p.created)}  ·  Last updated ${fmtDate(p.updated)}`, 9, 'normal', mute);
     y += 6;
+    if (withPhotos && p.photos?.length) { lines('Baseline photos', 10.5, 'bold'); await grid(p.photos, 0); y += 10; }
     if (!ups.length) { lines(sinceDays ? `No updates in the last ${sinceDays} days.` : 'No updates yet.', 10, 'italic', mute); }
     for (const u of ups) {
       need(40);
       doc.setFillColor(217, 72, 28); doc.circle(M + 4, y + 7, 2.5, 'F');
       lines(fmtTime(u.created), 9.5, 'bold', mute, 13, 14);
       if (u.text) lines(u.text, 10.5, 'normal', ink, 13.5, 14);
-      if (withPhotos && u.photos?.length) {
-        const imgs = await Promise.all(u.photos.map(b => pdfImage(b)));
-        const S = 120, G = 8, per = Math.floor((CW - 14 + G) / (S + G));
-        for (let i = 0; i < imgs.length; i += per) {
-          y += 4; need(S);
-          imgs.slice(i, i + per).forEach((im, j) => {
-            const k = Math.min(S / im.w, S / im.h);
-            doc.addImage(im.url, 'JPEG', M + 14 + j * (S + G) + (S - im.w * k) / 2, y + (S - im.h * k) / 2, im.w * k, im.h * k);
-          });
-          y += S;
-        }
-      }
+      if (withPhotos && u.photos?.length) await grid(u.photos, 14);
       y += 10;
     }
     y += 6; need(10);
@@ -467,14 +484,16 @@ window.pjBackup = {
   async dump() {
     const updates = [];
     for (const u of await all('updates')) updates.push({...u, photos: await Promise.all((u.photos || []).map(toUrl))});
-    return {projects: await all('projects'), updates};
+    const projects = [];
+    for (const p of await all('projects')) projects.push({...p, photos: await Promise.all((p.photos || []).map(toUrl))});
+    return {projects, updates};
   },
   async newIn(data) {
     const haveP = new Set((await all('projects')).map(p => p.id)), haveU = new Set((await all('updates')).map(u => u.id));
     return {projects: (data?.projects || []).filter(p => !haveP.has(p.id)), updates: (data?.updates || []).filter(u => !haveU.has(u.id))};
   },
   async restore({projects, updates}) {
-    for (const p of projects) await put('projects', p);
+    for (const p of projects) await put('projects', {...p, photos: await Promise.all((p.photos || []).map(async x => (await fetch(x)).blob()))});
     for (const u of updates) await put('updates', {...u, photos: await Promise.all((u.photos || []).map(async x => (await fetch(x)).blob()))});
     renderHome();
   },

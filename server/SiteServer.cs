@@ -240,7 +240,7 @@ public static class SiteServer
                     WriteAtomic(file, r.Body);
                     string trashed = Path.Combine(Data, "trash", kind, p[1] + ".json");
                     if (File.Exists(trashed)) File.Delete(trashed);
-                    if (kind == "items" || kind == "updates")
+                    if (kind == "items" || kind == "updates" || kind == "projects")
                     {
                         // Drop photos beyond the item's current count.
                         Match pc = Regex.Match(txt, "\"photoCount\"\\s*:\\s*(\\d+)");
@@ -262,7 +262,7 @@ public static class SiteServer
                 {
                     // Deleted on the phone: kept in data\trash on the PC, never erased.
                     ToTrash(file, kind);
-                    if (kind == "items" || kind == "updates")
+                    if (kind == "items" || kind == "updates" || kind == "projects")
                         foreach (string ph in Directory.GetFiles(Dir("photos"), p[1] + "-*.jpg")) ToTrash(ph, "photos");
                     Send(s, 200, "application/json", J("{\"ok\":true}"));
                     return;
