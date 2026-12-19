@@ -18,7 +18,7 @@ public static class SiteServer
     static readonly Regex IdRx = new Regex("^[A-Za-z0-9_-]{1,80}$");
     static readonly Regex UpdRx = new Regex("\"_v\"\\s*:\\s*(\\d+)");
     static readonly Regex SigRx = new Regex("\"photoSig\"\\s*:\\s*\"([^\"]*)\"");
-    static readonly string[] Kinds = { "insp", "items", "projects", "updates" };
+    static readonly string[] Kinds = { "insp", "items", "projects", "updates", "vendors", "checklists" };
     const int MaxBody = 40 * 1024 * 1024;
 
     public static void Run(string dataDir, string key, string webDir, int port)

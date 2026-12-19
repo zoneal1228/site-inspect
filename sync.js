@@ -5,9 +5,10 @@
 // is moved to a trash folder on the PC and then removed from the other devices.
 'use strict';
 {
-const KINDS = ['insp', 'items', 'projects', 'updates'];      // parents before children
-const photosOf = (kind, r) => kind === 'items' ? [r.photo, ...(r.more || [])].filter(Boolean) : kind === 'updates' || kind === 'projects' ? (r.photos || []) : [];
-const withPhotos = (kind, r, blobs) => kind === 'items' ? {...r, photo: blobs[0] || null, more: blobs.slice(1)} : kind === 'updates' || kind === 'projects' ? {...r, photos: blobs} : r;
+const KINDS = ['insp', 'items', 'projects', 'updates', 'vendors', 'checklists'];      // parents before children
+// An issue's photos go up as one list: before photos first, then any after (fixed) photos.
+const photosOf = (kind, r) => kind === 'items' ? [r.photo, ...(r.more || []), ...(r.after || [])].filter(Boolean) : kind === 'updates' || kind === 'projects' ? (r.photos || []) : [];
+const withPhotos = (kind, r, blobs) => kind === 'items' ? (({afterCount = 0, ...x}) => ({...x, photo: blobs[0] || null, more: blobs.slice(1, blobs.length - afterCount), after: afterCount ? blobs.slice(blobs.length - afterCount) : undefined}))(r) : kind === 'updates' || kind === 'projects' ? {...r, photos: blobs} : r;
 const filesOf = (kind, r) => kind === 'updates' || kind === 'projects' ? (r.files || []).filter(f => f && f.blob) : [];
 const sigOf = blobs => blobs.map(b => b.size).join('.');
 // One signature covers photos and attached files; records without files keep their old signature.
@@ -94,7 +95,7 @@ async function run() {
     const trash = new Set(man.trash || []), t = touched(), changed = new Set();
     const todo = [], gets = [];
     for (const kind of KINDS) {
-      const st = stores()[kind]; if (!st) continue;
+      const st = stores()[kind]; if (!st || !(kind in man)) continue;   // an older home PC program doesn't keep this kind yet
       const mine = new Map((await st.all()).map(r => [r.id, r]));
       for (const [id, r] of mine) {
         const v = r._v || r.created || 1, m = man[kind]?.[id];
@@ -122,7 +123,7 @@ async function run() {
         }
       }
       const rec = {...r, _v: v};
-      if (kind === 'items') { delete rec.photo; delete rec.more; }
+      if (kind === 'items') { delete rec.photo; delete rec.more; delete rec.after; if (r.after?.length) rec.afterCount = r.after.length; }
       if (kind === 'updates' || kind === 'projects') { delete rec.photos; rec.files = files.map(({blob, ...meta}) => meta); if (!files.length) delete rec.files; }
       if (blobs.length || files.length) { rec.photoCount = blobs.length; rec.photoSig = sig; }
       if (files.length) rec.fileCount = files.length;

@@ -2,7 +2,7 @@
 // stays fully on screen (above the keyboard) while you type, and can be swiped down to close.
 'use strict';
 {
-const FULL = new Set(['viewDlg', 'pj-viewDlg']);           // full-screen photo viewers
+const FULL = new Set(['viewDlg', 'pj-viewDlg', 'markDlg']);           // full-screen photo viewers
 const ALERT = new Set(['askDlg', 'pj-askDlg']);             // small centered confirms
 
 // Focus the sheet's heading on open, so no text field grabs focus (and the keyboard).

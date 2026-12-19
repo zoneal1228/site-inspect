@@ -178,28 +178,49 @@ async function lastUpdates() {
   map.nexts = nexts;
   return map;
 }
-// The newest "next steps" written on an update; projects from before this change may still carry one on the project.
-const nextOf = (p, nexts) => nexts.get(p.id)?.next || p.nextStep || '';
+// Next steps live on the project. An update can change them; older updates that set next steps
+// before this worked this way still count if they are newer than the project's own.
+const nextOf = (p, nexts) => { const u = nexts?.get(p.id); return u && u.created > (p.nextAt || 0) ? u.next : p.nextStep || ''; };
+/* ---------- due dates, money, vendor ---------- */
+const money = v => { const n = parseFloat(String(v ?? '').replace(/[$,\s]/g, '')); return isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : undefined; };
+const usd = n => '$' + n.toLocaleString('en-US', {minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2});
+const dueDate = d => new Date(d + 'T00:00:00');
+const dueDays = p => { if (!p.due) return null; const t = new Date(); t.setHours(0, 0, 0, 0); return Math.round((dueDate(p.due) - t) / 864e5); };
+// {cls, label} for a project with a due date that is still open; null otherwise.
+function dueInfo(p) {
+  const d = dueDays(p); if (d === null) return null;
+  const on = dueDate(p.due).toLocaleDateString([], {month: 'short', day: 'numeric'});
+  if (p.status === 'done' || p.archived) return {cls: 'due', label: 'Due ' + on, open: false};
+  if (d < 0) return {cls: 'over', label: `Overdue ${-d} day${d === -1 ? '' : 's'}`, open: true, d};
+  if (d === 0) return {cls: 'soon', label: 'Due today', open: true, d};
+  if (d <= 7) return {cls: 'soon', label: `Due in ${d} day${d === 1 ? '' : 's'}`, open: true, d};
+  return {cls: 'due', label: 'Due ' + on, open: true, d};
+}
+const urgent = p => { const x = dueInfo(p); return x?.open && x.d <= 7 ? 1 : 0; };
+let vendMap = new Map();
+async function loadVendors() { try { vendMap = new Map((await window.Vendors?.all() || []).map(v => [v.id, v])); } catch {} }
+const vendorOf = p => p.vendorId ? vendMap.get(p.vendorId) : null;
 async function renderHome() {
   const projects = await all('projects'), last = await lastUpdates();
+  await loadVendors();
   const counts = Object.fromEntries(FILTERS.map(([k]) => [k, projects.filter(p => inFilter(p, k)).length]));
   $('filters').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l} <small>${counts[k]}</small></button>`).join('');
   const q = query.toLowerCase();
   const list = projects.filter(p => inFilter(p, filter))
-    .filter(p => !q || [p.name, p.property, where(p), p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
-    .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
+    .filter(p => !q || [p.name, p.property, where(p), p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, vendorOf(p)?.name, vendorOf(p)?.trade, dueInfo(p)?.label, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
+    .sort((a, b) => (b.priority - a.priority) || (urgent(b) - urgent(a)) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
   if (!projects.length) {
     $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
     return;
   }
   if (!list.length) { $('list').innerHTML = `<div class="empty">${filter === 'archived' && !q ? 'No archived projects. Swipe left on a project to archive it.' : 'Nothing matches.'}</div>`; return; }
   $('list').innerHTML = list.map(p => {
-    const u = last.get(p.id), pic = u?.photos?.[0] || p.photos?.[0], nx = nextOf(p, last.nexts);
+    const u = last.get(p.id), pic = u?.photos?.[0] || p.photos?.[0], nx = nextOf(p, last.nexts), due = dueInfo(p), v = vendorOf(p);
     return `<div class="sw" data-id="${p.id}"><div class="sw-acts" aria-hidden="true"><button class="arch" data-sw="arch" tabindex="-1">${ic('archive')}${p.archived ? 'Unarchive' : 'Archive'}</button><button class="del" data-sw="del" tabindex="-1">${ic('trash')}Delete</button></div><button class="card proj" data-id="${p.id}">
       <div class="t"><b>${esc(p.name)}</b>${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span></div>
-      ${p.property ? `<span class="prop">${esc(p.property)}</span>` : ''}
+      ${p.property || due ? `<span class="prop">${[p.property && esc(p.property), due && `<span class="badge ${due.cls}">${esc(due.label.toUpperCase())}</span>`].filter(Boolean).join(' ')}</span>` : ''}
       ${u?.text ? `<div class="last">${esc(u.text)}</div>` : ''}
-      ${p.owner ? `<div class="next"><b>Owner:</b> ${esc(p.owner)}</div>` : ''}
+      ${p.owner || v ? `<div class="next">${[p.owner && `<b>Owner:</b> ${esc(p.owner)}`, v && `<b>Vendor:</b> ${esc(v.name)}`].filter(Boolean).join(' &nbsp;')}</div>` : ''}
       ${nx ? `<div class="next"><b>Next steps:</b> ${esc(nx)}</div>` : ''}
       <div class="meta">${pic ? `<img src="${urlFor(pic)}" alt="">` : ''}<span>${p.archived ? `Archived ${ago(p.archived)}` : `Updated ${ago(p.updated)}`}</span></div>
     </button></div>`;
@@ -251,12 +272,19 @@ async function openProject(id) {
 }
 async function renderDetail() {
   const p = cur, prop = propOf(p.property), ups = await updatesOf(p.id);
+  await loadVendors();
+  const nexts = new Map(); for (const u of ups) if (u.next && (!nexts.get(p.id) || u.created > nexts.get(p.id).created)) nexts.set(p.id, u);
+  const nx = nextOf(p, nexts), due = dueInfo(p), v = vendorOf(p);
+  const facts = [due && `<span class="badge ${due.cls}">${esc(due.label.toUpperCase())}</span>`,
+    p.quote != null && `<span>Quote <b>${usd(p.quote)}</b></span>`, p.cost != null && `<span>Final cost <b>${usd(p.cost)}</b></span>`].filter(Boolean);
   $('title').textContent = p.name;
   $('summary').innerHTML = `
     <div class="row1">${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
       </div>${p.property || where(p) ? `<div class="prop">${[p.property && esc(p.property) + (prop ? ` · ${esc(prop.address)}` : ''), esc(where(p))].filter(Boolean).join(' · ')}</div>` : ''}
+    ${facts.length ? `<div class="facts">${facts.join('')}</div>` : ''}
     <div class="nextc"><b>Project Owner:</b> ${p.owner ? esc(p.owner) : '<span style="color:var(--mute)">Not set</span>'}</div>
-    ${p.nextStep && !ups.some(u => u.next) ? `<div class="nextc"><b>Next steps:</b> ${esc(p.nextStep)}</div>` : ''}
+    <div class="nextc"><b>Next steps:</b> ${nx ? esc(nx) : '<span style="color:var(--mute)">None yet. Add them here or with an update.</span>'}</div>
+    ${v && window.Vendors ? window.Vendors.chip(v) : ''}
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
     ${p.photos?.length ? `<div class="base-h">Baseline photos (${p.photos.length})</div><div class="pics" id="pj-basePics">${p.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Baseline photo ${i + 1}">`).join('')}</div>` : ''}
     <div class="actions"><button id="pj-dEdit">${ic('pencil')}Edit</button><button id="pj-dPdf">${ic('share')}Share PDF</button></div>
@@ -289,7 +317,6 @@ async function renderDetail() {
     <div class="card upd" data-id="${u.id}">
       <div class="when">${fmtTime(u.created)}</div>
       ${u.text ? `<div class="txt">${esc(u.text)}</div>` : ''}
-      ${u.next ? `<div class="unext"><b>Next steps:</b> ${esc(u.next)}</div>` : ''}
       ${u.photos?.length ? `<div class="pics">${u.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Photo ${i + 1}">`).join('')}</div>` : ''}
       ${u.files?.length ? `<div class="flist">${u.files.map((f, i) => fileRow(f, i)).join('')}</div>` : ''}
       <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
@@ -333,6 +360,7 @@ async function syncRefresh(kinds) {
   renderHome();
 }
 addEventListener('sync-pulled', e => syncRefresh(e.detail || []));
+addEventListener('vendors-changed', () => syncRefresh(['projects']));
 addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden')) { cur = null; show('home'); renderHome(); } });
 
 /* ---------- project dialog ---------- */
@@ -351,7 +379,12 @@ $('pFileIn').addEventListener('change', async e => {
 function drawBase() {
   $('pStrip').innerHTML = basePhotos.map((b, i) => `<div class="th"><img src="${urlFor(b)}" alt="Baseline photo ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
 }
-$('pStrip').onclick = e => { const b = e.target.closest('button'); if (b) { basePhotos.splice(+b.dataset.i, 1); drawBase(); } };
+$('pStrip').onclick = async e => {
+  const b = e.target.closest('button'); if (b) { basePhotos.splice(+b.dataset.i, 1); drawBase(); return; }
+  const im = e.target.closest('img'); if (!im || !window.Markup) return;
+  const i = [...$('pStrip').querySelectorAll('img')].indexOf(im), out = await window.Markup.edit(basePhotos[i]);
+  if (out) { basePhotos[i] = out; drawBase(); }
+};
 $('pCam').onclick = () => $('pCamIn').click();
 $('pLib').onclick = () => $('pLibIn').click();
 for (const id of ['pCamIn', 'pLibIn']) $(id).addEventListener('change', async e => {
@@ -361,13 +394,20 @@ for (const id of ['pCamIn', 'pLibIn']) $(id).addEventListener('change', async e 
   catch (err) { toast('Could not read a photo: ' + err.message); }
   save.disabled = false; drawBase();
 });
-function openProjDlg(p) {
+let nextsFor = null;   // the newest update with next steps, for the project being edited
+async function openProjDlg(p) {
+  nextsFor = new Map();
+  if (p) for (const u of await updatesOf(p.id)) if (u.next && (!nextsFor.get(p.id) || u.created > nextsFor.get(p.id).created)) nextsFor.set(p.id, u);
   editing = p; basePhotos = [...(p?.photos || [])]; drawBase();
   projFiles = [...(p?.files || [])]; drawProjFiles();
   $('projH').textContent = p ? 'Edit project' : 'New project';
   $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
   $('pOwner').value = p?.owner || ''; $('pBldg').value = p?.bldg || ''; $('pUnit').value = p?.unit || ''; $('pDesc').value = p?.desc || '';
   $('pPrio').checked = !!p?.priority; segSet($('pStatus'), p?.status || 'active');
+  $('pDue').value = p?.due || ''; $('pQuote').value = p?.quote ?? ''; $('pCost').value = p?.cost ?? '';
+  $('pNext').value = p ? nextOf(p, nextsFor) : '';
+  $('pVendor').innerHTML = '<option value="">None</option>';
+  window.Vendors?.options(p?.vendorId).then(h => { $('pVendor').innerHTML = h; });
   $('projDlg').showModal();
 }
 $('projCancel').onclick = () => $('projDlg').close();
@@ -375,10 +415,15 @@ $('projForm').addEventListener('submit', async e => {
   e.preventDefault();
   const name = $('pName').value.trim(); if (!name) return;
   const typed = $('pProp').value.trim();
+  for (const [k, id] of [['quote', 'pQuote'], ['cost', 'pCost']]) if ($(id).value.trim() && money($(id).value) === undefined) { toast('Enter the amount as a number, like 12500'); $(id).focus(); return; }
+  const nextTyped = $('pNext').value.trim(), nextWas = editing ? nextOf(editing, nextsFor) : '';
   const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
     name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
     priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), bldg: $('pBldg').value.trim(), unit: $('pUnit').value.trim(), wo: undefined, desc: $('pDesc').value.trim(), photos: basePhotos, files: projFiles, updated: Date.now(),
+    due: $('pDue').value || undefined, quote: money($('pQuote').value), cost: money($('pCost').value), vendorId: $('pVendor').value || undefined,
   });
+  if (nextTyped !== nextWas) { p.nextStep = nextTyped; p.nextAt = Date.now(); }
+  for (const k of ['due', 'quote', 'cost', 'vendorId']) if (p[k] === undefined) delete p[k];
   await put('projects', p);
   $('projDlg').close();
   if (editing) { cur = p; renderDetail(); } else openProject(p.id);
@@ -399,11 +444,21 @@ $('uFileIn').addEventListener('change', async e => {
 function drawStrip() {
   $('uStrip').innerHTML = photos.map((b, i) => `<div class="th"><img src="${urlFor(b)}" alt="Photo ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
 }
-$('uStrip').onclick = e => { const b = e.target.closest('button'); if (b) { photos.splice(+b.dataset.i, 1); drawStrip(); } };
-function openUpdDlg(u) {
+$('uStrip').onclick = async e => {
+  const b = e.target.closest('button'); if (b) { photos.splice(+b.dataset.i, 1); drawStrip(); return; }
+  const im = e.target.closest('img'); if (!im || !window.Markup) return;
+  const i = [...$('uStrip').querySelectorAll('img')].indexOf(im), out = await window.Markup.edit(photos[i]);
+  if (out) { photos[i] = out; drawStrip(); }
+};
+let curNexts = new Map();
+async function openUpdDlg(u) {
+  curNexts = new Map();
+  for (const x of await updatesOf(cur.id)) if (x.next && (!curNexts.get(cur.id) || x.created > curNexts.get(cur.id).created)) curNexts.set(cur.id, x);
   editUpd = u; photos = [...(u?.photos || [])]; updFiles = [...(u?.files || [])]; drawUpdFiles();
   $('updH2').textContent = u ? 'Edit update' : 'Add update';
   $('uText').value = u?.text || ''; $('uNext').value = u?.next || '';
+  const now = nextOf(cur, curNexts);
+  $('uNow').textContent = now ? 'Right now: ' + now : 'This project has no next steps yet.';
   drawStrip(); $('updDlg').showModal();
 }
 async function addFiles(files) {
@@ -422,8 +477,11 @@ $('updForm').addEventListener('submit', async e => {
   const text = $('uText').value.trim();
   const next = $('uNext').value.trim();
   if (!text && !photos.length && !next && !updFiles.length) return toast('Add a note, a photo, a file or next steps');
+  const changedNext = next && next !== (editUpd?.next || '');
   const u = Object.assign(editUpd || {id: uid(), projectId: cur.id, created: Date.now()}, {text, photos, next, files: updFiles});
   await put('updates', u);
+  // New next steps typed on an update become the project's next steps.
+  if (changedNext) { cur.nextStep = next; cur.nextAt = Date.now(); }
   cur.updated = Date.now();
   await put('projects', cur);
   $('updDlg').close(); renderDetail();
@@ -496,18 +554,42 @@ async function buildSummary() {
     const ups = (await updatesOf(p.id)).sort((a, b) => a.created - b.created);   // oldest first
     const last = ups[ups.length - 1], lastAt = last ? last.created : p.created;
     const nextU = [...ups].reverse().find(u => u.next);
-    info.push({p, ups, last, lastAt, next: nextU?.next || p.nextStep || '', stale: daysAgo(lastAt) >= STALE_DAYS});
+    info.push({p, ups, last, lastAt, next: nextOf(p, new Map(nextU ? [[p.id, nextU]] : [])), stale: daysAgo(lastAt) >= STALE_DAYS});
   }
   const stale = info.filter(x => x.stale);
   L.push(`${open.length} open project${open.length === 1 ? '' : 's'}: ${act} active, ${hold} on hold` + (prio ? ` · ${prio} high priority` : ''));
   if (stale.length) L.push(`Needs attention: ${stale.length} with no update in ${STALE_DAYS}+ days (${stale.map(x => x.p.name).join(', ')})`);
+  await loadVendors();
+  // Coming due: overdue, or due in the next 14 days.
+  const coming = open.filter(p => dueInfo(p)?.open && dueInfo(p).d <= 14).sort((a, b) => dueDays(a) - dueDays(b));
+  if (coming.length) {
+    L.push('', `== COMING DUE (${coming.length}) ==`);
+    for (const p of coming) L.push(`- ${dueInfo(p).label}: ${p.name}${p.property ? ' (' + p.property + ')' : ''}`);
+  }
+  // Money by property, for open projects that have a quote or final cost.
+  const byProp = new Map();
+  for (const p of open) if (p.quote != null || p.cost != null) {
+    const k = p.property || 'No property', t = byProp.get(k) || {q: 0, c: 0, n: 0};
+    t.q += p.quote || 0; t.c += p.cost || 0; t.n++; byProp.set(k, t);
+  }
+  if (byProp.size) {
+    L.push('', '== COSTS BY PROPERTY ==');
+    let tq = 0, tc = 0;
+    for (const [k, t] of [...byProp].sort((a, b) => a[0].localeCompare(b[0]))) {
+      tq += t.q; tc += t.c;
+      L.push(`- ${k}: quoted ${usd(t.q)}${t.c ? ' · final ' + usd(t.c) : ''} (${t.n} project${t.n === 1 ? '' : 's'})`);
+    }
+    if (byProp.size > 1) L.push(`- Total: quoted ${usd(tq)}${tc ? ' · final ' + usd(tc) : ''}`);
+  }
   for (const [status, head] of [['active', 'ACTIVE'], ['hold', 'ON HOLD']]) {
     const group = info.filter(x => x.p.status === status); if (!group.length) continue;
     L.push('', `== ${head} (${group.length}) ==`);
     group.forEach(({p, ups, last, lastAt, next, stale}, i) => {
       L.push('', `${i + 1}. ${p.name}${p.priority ? ' [HIGH PRIORITY]' : ''}`);
-      const who = [p.property && 'Property: ' + p.property, where(p), p.owner && 'Owner: ' + p.owner].filter(Boolean);
+      const who = [p.property && 'Property: ' + p.property, where(p), p.owner && 'Owner: ' + p.owner, vendorOf(p) && 'Vendor: ' + vendorOf(p).name].filter(Boolean);
       if (who.length) L.push('   ' + who.join(' · '));
+      const money2 = [dueInfo(p)?.label, p.quote != null && 'Quote ' + usd(p.quote), p.cost != null && 'Final ' + usd(p.cost)].filter(Boolean);
+      if (money2.length) L.push('   ' + money2.join(' · '));
       L.push(`   Opened ${mdy(p.created)} (${daysAgo(p.created)} days) · ${ups.length} update${ups.length === 1 ? '' : 's'} · last activity ${daysAgo(lastAt) === 0 ? 'today' : mdy(lastAt)}`);
       L.push('   Status: ' + (last ? gist(last, 160, true) : p.desc ? short(p.desc, 160, true) : 'No updates yet.'));
       if (next) L.push('   Next steps: ' + short(next, 160, true));
@@ -626,6 +708,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     }
   };
   const nexts = (await lastUpdates()).nexts;
+  await loadVendors();
   const sorted = [...projects].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.priority - a.priority) || (b.updated - a.updated));
 
   // Cover header
@@ -647,7 +730,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     for (const p of sorted) {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
       const nx = nextOf(p, nexts);
-      const nxt = [p.owner && 'Owner: ' + p.owner, nx && 'Next: ' + nx].filter(Boolean).flatMap(t => doc.splitTextToSize(t, CW - 250));
+      const nxt = [p.owner && 'Owner: ' + p.owner, dueInfo(p)?.open && dueInfo(p).label, nx && 'Next: ' + nx].filter(Boolean).flatMap(t => doc.splitTextToSize(t, CW - 250));
       const h = Math.max(16, nxt.length * 12 + 4);
       need(h);
       let x = pill(STATUS[p.status].toUpperCase(), COLORS[p.status], M, y + 10);
@@ -682,7 +765,9 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     y += boxH + 8;
     if (p.owner) { lines('Project Owner: ' + p.owner, 10.5, 'bold'); y += 2; }
     if (where(p)) { lines(where(p), 10, 'normal', mute); y += 2; }
-    if (p.nextStep && !allUps.some(u => u.next)) { lines('Next steps: ' + p.nextStep, 10.5, 'bold'); y += 2; }
+    if (nextOf(p, nexts)) { lines('Next steps: ' + nextOf(p, nexts), 10.5, 'bold'); y += 2; }
+    const facts = [dueInfo(p)?.label, vendorOf(p) && 'Vendor: ' + vendorOf(p).name + (vendorOf(p).phone ? ' ' + vendorOf(p).phone : ''), p.quote != null && 'Quote ' + usd(p.quote), p.cost != null && 'Final cost ' + usd(p.cost)].filter(Boolean);
+    if (facts.length) { lines(facts.join('   ·   '), 10, 'normal', mute); y += 2; }
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
     if (p.files?.length) { lines('Files: ' + p.files.map(f => f.name).join(', '), 10, 'normal', mute); y += 2; }
     lines(`Started ${fmtDate(p.created)}  ·  Last updated ${fmtDate(p.updated)}`, 9, 'normal', mute);
@@ -694,7 +779,6 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
       doc.setFillColor(217, 72, 28); doc.circle(M + 4, y + 7, 2.5, 'F');
       lines(fmtTime(u.created), 9.5, 'bold', mute, 13, 14);
       if (u.text) lines(u.text, 10.5, 'normal', ink, 13.5, 14);
-      if (u.next) lines('Next steps: ' + u.next, 10.5, 'bold', ink, 13.5, 14);
       if (u.files?.length) lines('Files: ' + u.files.map(f => f.name).join(', '), 10, 'normal', mute, 13, 14);
       if (withPhotos && u.photos?.length) await grid(u.photos, 14);
       y += 10;
@@ -761,12 +845,13 @@ window.pjBackup = {
   },
 };
 
-/* ---------- switching between Inspections and Projects ---------- */
-// Both halves share the page; only one is visible. The last one used opens next time,
+/* ---------- switching between Inspections, Projects, Properties and Vendors ---------- */
+// All four share the page; only one is visible. The last one used opens next time,
 // unless the link points at an inspection (#id).
+const APPS = {insp: 'inspApp', proj: 'projApp', prop: 'propApp', vend: 'vendApp'};
 function switchApp(name) {
-  document.getElementById('inspApp').classList.toggle('hidden', name !== 'insp');
-  document.getElementById('projApp').classList.toggle('hidden', name !== 'proj');
+  if (!APPS[name]) name = 'insp';
+  for (const [k, id] of Object.entries(APPS)) document.getElementById(id).classList.toggle('hidden', name !== k);
   document.querySelectorAll('.tabs button').forEach(b => b.setAttribute('aria-selected', b.dataset.app === name));
   try { localStorage.setItem('app', name); } catch {}
   scrollTo(0, 0);
@@ -774,6 +859,9 @@ function switchApp(name) {
   dispatchEvent(new CustomEvent('app-switch', {detail: name}));
 }
 document.addEventListener('click', e => { const b = e.target.closest('.tabs button'); if (b) switchApp(b.dataset.app); });
+window.switchApp = switchApp;
+// Used by the property dashboard and vendor pages to open a project.
+window.ProjApp = {open: id => openProject(id)};
 
 /* ---------- start ---------- */
 show('home');
