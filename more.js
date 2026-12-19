@@ -86,12 +86,12 @@ window.Vendors = {
 let vquery = '';
 async function renderVendors() {
   const list = await vendorsAll(), q = vquery.toLowerCase();
-  const shown = list.filter(v => !q || [v.name, v.trade, v.contact, v.phone, v.email, v.notes].join(' ').toLowerCase().includes(q));
+  const shown = list.filter(v => !q || [v.name, v.company, v.trade, v.contact, v.phone, v.email, v.notes].join(' ').toLowerCase().includes(q));
   $('v-list').innerHTML = !list.length
     ? `<div class="empty"><div class="eic">${ic('truck')}</div><p>No vendors yet</p><p>Tap <b>New vendor</b> to save a plumber, roofer or any company you call. Then assign them to issues and projects.</p></div>`
     : !shown.length ? '<div class="empty">Nothing matches.</div>'
     : shown.map(v => `<button class="card vend" data-id="${esc(v.id)}"><span class="vt"><b>${esc(v.name)}</b>${v.trade ? `<span class="trade">${esc(v.trade)}</span>` : ''}</span>
-        <small>${esc([v.contact, v.phone, v.email].filter(Boolean).join(' · ') || 'No contact info yet')}</small></button>`).join('');
+        <small>${esc([v.contact !== v.name && v.contact, v.phone, v.email].filter(Boolean).join(' · ') || 'No contact info yet')}</small></button>`).join('');
 }
 $('v-search').addEventListener('input', e => { vquery = e.target.value.trim(); renderVendors(); });
 $('v-list').addEventListener('click', e => { const b = e.target.closest('.vend'); if (b) openVendor(b.dataset.id); });
@@ -109,7 +109,7 @@ async function openVendor(id) {
   curV = await get('vendors', id); if (!curV) return;
   const v = curV, t = telOf(v.phone), w = await workOf(v.id);
   $('v-vH').textContent = v.name;
-  $('v-vInfo').innerHTML = [v.trade && `<span class="trade">${esc(v.trade)}</span>`, v.contact && esc(v.contact), v.phone && esc(v.phone), v.email && esc(v.email)].filter(Boolean).join('<br>') || 'No contact info yet';
+  $('v-vInfo').innerHTML = [v.trade && `<span class="trade">${esc(v.trade)}</span>`, v.contact && v.contact !== v.name && esc(v.contact), v.phone && esc(v.phone), v.email && esc(v.email)].filter(Boolean).join('<br>') || 'No contact info yet';
   $('v-vNotes').textContent = v.notes || ''; $('v-vNotes').classList.toggle('hidden', !v.notes);
   $('v-vActs').innerHTML = (t ? `<a class="btn" href="tel:${esc(t)}">${ic('phone')}Call</a><a class="btn" href="sms:${esc(t)}">${ic('chat')}Text</a>` : '') + (v.email ? `<a class="btn" href="mailto:${esc(v.email)}">${ic('mail')}Email</a>` : '');
   const n = w.items.length + w.projects.length;
@@ -137,14 +137,19 @@ $('v-tradeList').innerHTML = TRADES.map(t => `<option value="${esc(t)}">`).join(
 function openVendorForm(v) {
   editV = v;
   $('v-formH').textContent = v ? 'Edit vendor' : 'New vendor';
-  for (const k of ['name', 'trade', 'contact', 'phone', 'email', 'notes']) $('v-f' + k).value = v?.[k] || '';
+  for (const k of ['trade', 'contact', 'phone', 'email', 'notes']) $('v-f' + k).value = v?.[k] || '';
+  // Vendors saved before there was a separate company field kept it in "name".
+  $('v-fcompany').value = v ? (v.company ?? (v.name === v.contact ? '' : v.name)) : '';
   $('v-formDlg').showModal();
 }
+// The name shown everywhere: the company, or the person when there's no company.
+const vName = v => v.company || v.contact || '';
 $('v-formCancel').onclick = () => $('v-formDlg').close();
 $('v-form').addEventListener('submit', async e => {
   e.preventDefault();
-  const name = $('v-fname').value.trim(); if (!name) return;
-  const v = Object.assign(editV || {id: uid(), created: Date.now()}, Object.fromEntries(['name', 'trade', 'contact', 'phone', 'email', 'notes'].map(k => [k, $('v-f' + k).value.trim()])));
+  const f = Object.fromEntries(['company', 'trade', 'contact', 'phone', 'email', 'notes'].map(k => [k, $('v-f' + k).value.trim()]));
+  if (!f.company && !f.contact) { toast('Enter a company name or a contact name'); $('v-fcompany').focus(); return; }
+  const v = Object.assign(editV || {id: uid(), created: Date.now()}, f, {name: vName(f)});
   await put('vendors', v); vbust();
   $('v-formDlg').close();
   renderVendors();
@@ -173,26 +178,54 @@ function parseVcf(text) {
   }
   return out.map(c => {
     const person = c.fn || c.n || '', company = c.org || '';
-    return {name: company || person, contact: company && person !== company ? person + (c.title ? ', ' + c.title : '') : '', phone: c.tel[0] || '', email: c.email[0] || '',
-      notes: [c.tel.length > 1 && 'Other phones: ' + c.tel.slice(1).join(', '), c.email.length > 1 && 'Other emails: ' + c.email.slice(1).join(', '), c.note].filter(Boolean).join('\n')};
-  }).filter(v => v.name);
+    return {company, contact: person !== company ? person : '', phone: c.tel[0] || '', email: c.email[0] || '',
+      notes: [c.title && 'Title: ' + c.title, c.tel.length > 1 && 'Other phones: ' + c.tel.slice(1).join(', '), c.email.length > 1 && 'Other emails: ' + c.email.slice(1).join(', '), c.note].filter(Boolean).join('\n')};
+  }).map(v => ({...v, name: vName(v)})).filter(v => v.name);
 }
 const toast = (...a) => window.appToast ? window.appToast(...a) : alert(a[0]);
 const digits = p => String(p || '').replace(/\D/g, '').slice(-10);
-async function importVendors(found) {
+async function importVendors(found, fromPicker) {
   if (!found.length) return toast('No contacts found in that file');
   const have = await vendorsAll(), names = new Set(have.map(v => v.name.toLowerCase())), phones = new Set(have.map(v => digits(v.phone)).filter(Boolean));
-  const fresh = found.filter(v => !names.has(v.name.toLowerCase()) && !(digits(v.phone) && phones.has(digits(v.phone))));
+  const dup = v => names.has(v.name.toLowerCase()) || (digits(v.phone) && phones.has(digits(v.phone)));
   $('v-impDlg').close();
+  const fresh = found.filter(v => !dup(v));
   if (!fresh.length) return toast(found.length === 1 ? `${found[0].name} is already in your vendors` : 'All of those are already in your vendors', 4000);
   // Just one: open it so a trade can be picked before saving.
-  if (fresh.length === 1) { openVendorForm(null); for (const k of ['name', 'contact', 'phone', 'email', 'notes']) $('v-f' + k).value = fresh[0][k] || ''; $('v-ftrade').focus(); return; }
-  const added = [];
-  for (const v of fresh) { const rec = {id: uid(), created: Date.now(), trade: '', ...v}; await put('vendors', rec); added.push(rec); }
-  vbust(); renderVendors(); dispatchEvent(new CustomEvent('vendors-changed', {}));
-  const skipped = found.length - fresh.length;
-  toast(`Added ${added.length} vendors${skipped ? `, skipped ${skipped} you already had` : ''}`, 6000, {label: 'Undo', run: async () => { for (const v of added) await del('vendors', v.id); vbust(); renderVendors(); }});
+  if (found.length === 1) return fillForm(fresh[0]);
+  // Several: a list to search and tick. Contacts picked on purpose start ticked; a whole address book starts empty.
+  chooseList = found.map(v => ({v, have: dup(v), on: !dup(v) && (fromPicker || found.length <= 10)}))
+    .sort((x, y) => x.v.name.localeCompare(y.v.name));
+  $('v-cSearch').value = ''; drawChoose(); $('v-chooseDlg').showModal();
 }
+function fillForm(v) {
+  openVendorForm(null);
+  for (const k of ['company', 'contact', 'phone', 'email', 'notes']) $('v-f' + k).value = v[k] || '';
+  $('v-ftrade').focus();
+}
+let chooseList = [];
+function drawChoose() {
+  const q = $('v-cSearch').value.trim().toLowerCase(), qd = q.replace(/\D/g, '');
+  const shown = chooseList.map((x, i) => [x, i]).filter(([x]) => !q || [x.v.company, x.v.contact, x.v.email].join(' ').toLowerCase().includes(q) || (qd.length >= 3 && digits(x.v.phone).includes(qd)));
+  $('v-cList').innerHTML = shown.length ? shown.slice(0, 300).map(([x, i]) => `<label class="${x.have ? 'have' : ''}"><input type="checkbox" data-i="${i}"${x.on ? ' checked' : ''}${x.have ? ' disabled' : ''}>
+      <span><b>${esc(x.v.contact || x.v.company)}</b><small>${esc([x.v.contact && x.v.company, x.v.phone, x.have && 'Already in your vendors'].filter(Boolean).join(' · ') || 'No phone')}</small></span></label>`).join('')
+    : '<p class="hint" style="padding:12px 14px;margin:0">No contacts match.</p>';
+  const n = chooseList.filter(x => x.on).length;
+  $('v-cMeta').textContent = `${chooseList.length} contacts${shown.length < chooseList.length ? ` · ${shown.length} match` : ''}${shown.length > 300 ? ' · showing first 300, search to narrow' : ''}`;
+  $('v-cAdd').textContent = n ? `Add ${n}` : 'Add'; $('v-cAdd').disabled = !n;
+}
+$('v-cSearch').addEventListener('input', drawChoose);
+$('v-cList').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) { chooseList[+i].on = e.target.checked; drawChoose(); } });
+$('v-cCancel').onclick = () => $('v-chooseDlg').close();
+$('v-chooseForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pick = chooseList.filter(x => x.on).map(x => x.v); $('v-chooseDlg').close();
+  if (pick.length === 1) return fillForm(pick[0]);
+  const added = [];
+  for (const v of pick) { const rec = {id: uid(), created: Date.now(), trade: '', ...v}; await put('vendors', rec); added.push(rec); }
+  vbust(); renderVendors(); dispatchEvent(new CustomEvent('vendors-changed', {}));
+  toast(`Added ${added.length} vendors. Tap one and Edit to set its trade.`, 6000, {label: 'Undo', run: async () => { for (const v of added) await del('vendors', v.id); vbust(); renderVendors(); }});
+});
 const canPick = () => 'contacts' in navigator && 'select' in navigator.contacts;
 $('v-import').onclick = () => {
   $('v-pick').classList.toggle('hidden', !canPick()); $('v-pickOff').classList.toggle('hidden', canPick());
@@ -202,8 +235,8 @@ $('v-impClose').onclick = () => $('v-impDlg').close();
 $('v-pick').onclick = async () => {
   try {
     const got = await navigator.contacts.select(['name', 'tel', 'email'], {multiple: true});
-    importVendors(got.map(c => ({name: (c.name || [])[0] || '', contact: '', phone: (c.tel || [])[0] || '', email: (c.email || [])[0] || '',
-      notes: (c.tel || []).length > 1 ? 'Other phones: ' + c.tel.slice(1).join(', ') : ''})).filter(v => v.name));
+    importVendors(got.map(c => ({company: '', contact: (c.name || [])[0] || '', phone: (c.tel || [])[0] || '', email: (c.email || [])[0] || '',
+      notes: (c.tel || []).length > 1 ? 'Other phones: ' + c.tel.slice(1).join(', ') : ''})).map(v => ({...v, name: v.contact})).filter(v => v.name), true);
   } catch (e) { if (e.name !== 'AbortError') toast('Could not open Contacts: ' + e.message, 4000); }
 };
 $('v-vcf').onclick = () => $('v-vcfIn').click();
