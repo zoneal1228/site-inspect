@@ -12,7 +12,7 @@ const ago = t => {
   const d = Math.floor((Date.now() - t) / 864e5);
   return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : fmtDate(t);
 };
-const STATUS = {active: 'Active', hold: 'On hold', done: 'Done'};
+const STATUS = {active: 'Active', hold: 'On hold', done: 'Complete'};   // 'done' is stored; shown as Complete
 const PROPS = window.MCK_PROPS || [];
 const propOf = name => PROPS.find(p => p.name.toLowerCase() === String(name || '').trim().toLowerCase());
 
@@ -91,11 +91,11 @@ for (const seg of document.querySelectorAll('.pj .seg')) seg.addEventListener('c
 
 /* ---------- state ---------- */
 let cur = null;               // open project
-let filter = 'open';          // open | active | hold | done | all | archived
+let filter = 'active';        // active | hold | done | archived
 let query = '';
-const FILTERS = [['open', 'Open'], ['active', 'Active'], ['hold', 'On hold'], ['done', 'Done'], ['all', 'All'], ['archived', 'Archived']];
+const FILTERS = [['active', 'Active'], ['hold', 'On hold'], ['done', 'Complete'], ['archived', 'Archived']];
 // Archived projects are kept for reference but only show under Archived.
-const inFilter = (p, f) => f === 'archived' ? !!p.archived : !p.archived && (f === 'all' || (f === 'open' ? p.status !== 'done' : p.status === f));
+const inFilter = (p, f) => f === 'archived' ? !!p.archived : !p.archived && (f === 'all' || p.status === f);
 
 function show(view) {
   const home = view === 'home';
@@ -161,7 +161,7 @@ $('list').addEventListener('click', async e => {
 /* ---------- swipe left on a project: Archive / Delete ---------- */
 const SW_OPEN = 184;
 let openSwipe = null, swipeJustEnded = false, drag = null;
-function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; }
+function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; sw.classList.toggle('open', !!x); }
 function closeSwipe() { if (openSwipe) setSwipe(openSwipe, 0); openSwipe = null; }
 $('list').addEventListener('pointerdown', e => {
   const sw = e.target.closest('.sw'); if (!sw || e.target.closest('.sw-acts')) return;
@@ -328,7 +328,7 @@ $('updForm').addEventListener('submit', async e => {
 
 /* ---------- menu ---------- */
 $('menuBtn').onclick = () => {
-  $('mDone').querySelector('span').textContent = cur.status === 'done' ? 'Reopen project' : 'Mark done';
+  $('mDone').querySelector('span').textContent = cur.status === 'done' ? 'Reopen project' : 'Mark complete';
   $('mArch').querySelector('span').textContent = cur.archived ? 'Unarchive project' : 'Archive project';
   $('menuDlg').showModal();
 };
@@ -369,7 +369,7 @@ $('viewDlg').addEventListener('touchend', e => {
 });
 
 /* ---------- PDF export ---------- */
-$('pdfBtn').onclick = () => { segSet($('xScope'), 'open'); countExport(); $('pdfDlg').showModal(); };
+$('pdfBtn').onclick = () => { segSet($('xScope'), 'active'); countExport(); $('pdfDlg').showModal(); };
 $('pdfCancel').onclick = () => $('pdfDlg').close();
 async function exportSel() {
   const scope = segValue($('xScope'));
@@ -384,7 +384,7 @@ $('pdfForm').addEventListener('submit', async e => {
   e.preventDefault(); $('pdfDlg').close();
   const scope = segValue($('xScope'));
   exportPdf(await exportSel(), {sinceDays: +$('xSince').value, photos: $('xPhotos').checked,
-    title: {open: 'Open projects', active: 'Active projects', all: 'All projects'}[scope]});
+    title: {active: 'Active projects', hold: 'Projects on hold', done: 'Completed projects', all: 'All projects'}[scope]});
 });
 
 let jspdfP;

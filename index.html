@@ -100,7 +100,8 @@ label{display:block;font-size:13px;font-weight:600;letter-spacing:.04em;text-tra
 .sw .card{margin:0;position:relative;z-index:1;touch-action:pan-y;transition:transform .25s cubic-bezier(.2,.8,.2,1);will-change:transform}
 .sw .card:active{transform:none;opacity:1}
 .sw.dragging .card{transition:none}
-.sw-acts{position:absolute;top:0;right:0;bottom:0;display:flex}
+.sw-acts{position:absolute;top:0;right:0;bottom:0;display:flex;visibility:hidden}
+.sw.open .sw-acts,.sw.dragging .sw-acts{visibility:visible}
 .sw-acts button{width:92px;border-radius:0;min-height:0;height:100%;color:#fff;font-size:14px;line-height:1.2;padding:6px;flex-direction:column;gap:6px}
 .sw-acts .pdf{background:var(--brand)}.sw-acts .del{background:var(--red)}
 @media (prefers-reduced-motion:reduce){.sw .card{transition:none}}
@@ -512,7 +513,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="seg" id="pj-pStatus">
       <button type="button" class="active" data-s="active">Active</button>
       <button type="button" class="hold" data-s="hold">On hold</button>
-      <button type="button" class="done" data-s="done">Done</button>
+      <button type="button" class="done" data-s="done">Complete</button>
     </div>
     <label class="chk"><input type="checkbox" id="pj-pPrio"> High priority</label>
     <label for="pj-pNext">Next step</label>
@@ -557,7 +558,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="list">
       <button id="pj-mEdit"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Edit project</button>
       <button id="pj-mPdf"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>Share PDF of this project</button>
-      <button id="pj-mDone"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Mark done</span></button>
+      <button id="pj-mDone"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Mark complete</span></button>
       <button id="pj-mArch"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><span>Archive project</span></button>
     </div>
     <div class="list">
@@ -573,8 +574,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <h2>Export projects to PDF</h2>
     <label>Projects to include</label>
     <div class="seg" id="pj-xScope">
-      <button type="button" data-s="open" aria-pressed="true">Open</button>
-      <button type="button" data-s="active">Active only</button>
+      <button type="button" data-s="active" aria-pressed="true">Active</button>
+      <button type="button" data-s="hold">On hold</button>
+      <button type="button" data-s="done">Complete</button>
       <button type="button" data-s="all">All</button>
     </div>
     <label for="pj-xSince">Updates to include</label>

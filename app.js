@@ -564,7 +564,7 @@ $('combineBtn').addEventListener('click', () => { selecting = !selecting; select
 /* ---------- swipe left on an inspection: Share PDF / Delete ---------- */
 const SW_OPEN = 184;
 let openSwipe = null, swipeJustEnded = false, drag = null;
-function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; }
+function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; sw.classList.toggle('open', !!x); }
 function closeSwipe() { if (openSwipe) setSwipe(openSwipe, 0); openSwipe = null; }
 $('inspList').addEventListener('pointerdown', e => {
   const sw = e.target.closest('.sw'); if (!sw || selecting || e.target.closest('.sw-acts')) return;
