@@ -301,8 +301,8 @@ async function renderItems() {
         <div class="meta">${it.unit ? `<span class="unit">${esc(it.unit)}</span>` : ''}#${n + 1} · ${esc(fmtTime(it.created))}${it.acc ? ` · ±${it.acc} m` : ''}</div>
         ${catsOf(it).map(f => `<span class="badge ${f.k}">${f.label}</span>`).join('')}
         <div class="note">${esc(it.note) || '<span class="meta">No notes</span>'}</div>
-        <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="ai">${ic('spark')}Ask Claude</button><button data-act="del">${ic('trash')}Delete</button></div>
-      </div>
+        </div>
+      <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="ai">${ic('spark')}Ask Claude</button><button data-act="del">${ic('trash')}Delete</button></div>
     </div>`;
   }).join('')).join('')
     : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No photos yet</p><p>Tap <b>Add photo</b>, snap the issue, then dictate what's wrong.</p></div>`;

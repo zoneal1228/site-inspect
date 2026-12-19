@@ -163,6 +163,8 @@ label{display:block;font-size:13px;font-weight:600;letter-spacing:.04em;text-tra
 .actions{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .actions button{min-height:34px;padding:5px 12px;font-size:14px;border-radius:8px;gap:5px}
 .actions .ic{width:16px;height:16px}
+.item>.actions{grid-column:1/-1;margin-top:-2px;padding-top:12px;border-top:1px solid var(--line);flex-wrap:nowrap}
+.item>.actions button{flex:1 1 0;min-width:0;white-space:nowrap}
 .actions button[data-act=del]{background:color-mix(in srgb,var(--red) 11%,transparent);color:var(--red)}
 .thumbs{display:flex;gap:4px;margin-top:4px;width:116px}
 .item .thumbs img{width:36px;height:36px;object-fit:cover;border-radius:8px}
@@ -373,7 +375,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <p class="meta" id="aiInfo" style="margin:4px 0 10px">Tap <b>Ask Claude</b> on any issue or project photo for repair guidance.</p>
       <div class="row"><button id="aiSet">Set up</button></div>
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 37</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 38</p>
   </section>
 
   <section id="detail" class="hidden">
