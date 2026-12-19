@@ -295,6 +295,9 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .pj .yardi .wos{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .pj .yardi .wos button,.pj .yardi .yopen{min-height:36px;padding:6px 12px;font-size:15px;border-radius:999px;background:var(--panel);color:var(--brand);box-shadow:inset 0 0 0 1px var(--line);gap:6px}
 .pj .yardi .yopen{background:var(--brand);color:#fff;box-shadow:none}
+.pj .ysteps{margin:0 4px 0 22px;padding:0;line-height:1.5}
+.pj .ysteps li{margin:2px 0}
+.pj #pj-yMode button{font-size:14px}
 .pj .sumtxt{background:var(--panel);border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.45;white-space:pre-wrap;max-height:46vh;overflow:auto;-webkit-user-select:text;user-select:text;box-shadow:inset 0 0 0 1px var(--line)}
 .pj .base-h{font-family:var(--head);font-weight:500;font-size:17px;margin-top:12px}
 .pj .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin-top:10px}
@@ -353,7 +356,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 33</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 34</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -608,7 +611,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <h2>Project</h2>
     <div class="list">
       <button id="pj-mEdit"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Edit project</button>
-      <button id="pj-mYardi"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Yardi link settings</button>
+      <button id="pj-mYardi"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Yardi / MaintenanceIQ settings</button>
       <button id="pj-mPdf"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>Share PDF of this project</button>
       <button id="pj-mDone"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Mark complete</span></button>
       <button id="pj-mArch"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><span>Archive project</span></button>
@@ -625,10 +628,27 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 <dialog id="pj-yardiDlg" class="pj">
   <form class="sheet" method="dialog" id="pj-yardiForm">
     <h2>Yardi link</h2>
-    <p class="hint" style="margin:-4px 4px 12px">"Open in Yardi" goes to this address. To get it: open Yardi in Safari, sign in, go to the screen you use to look up work orders, then tap the address bar and copy the address. Paste it here.</p>
-    <label for="pj-yUrl">Yardi address</label>
-    <input id="pj-yUrl" type="text" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="https://…">
-    <p class="hint" style="margin:8px 4px 0">Your Yardi password is never saved here. You sign in to Yardi as usual.</p>
+    <label>Open work orders in</label>
+    <div class="seg" id="pj-yMode">
+      <button type="button" data-s="app" aria-pressed="true">MaintenanceIQ app</button>
+      <button type="button" data-s="web">Yardi website</button>
+    </div>
+    <div id="pj-yApp">
+      <p class="hint" style="margin:10px 4px 6px">The app opens MaintenanceIQ through a one-step iPhone Shortcut. Set it up once:</p>
+      <ol class="hint ysteps">
+        <li>Open the <b>Shortcuts</b> app and tap <b>+</b>.</li>
+        <li>Tap <b>Search Actions</b>, type <b>Open App</b>, and tap it.</li>
+        <li>Tap the blue word <b>App</b> and choose <b>MaintenanceIQ</b>.</li>
+        <li>Tap the name at the top, then <b>Rename</b>, and name it exactly <b>Open MaintenanceIQ</b>. Tap <b>Done</b>.</li>
+      </ol>
+      <p class="hint" style="margin:6px 4px 0">The first time, iPhone asks to allow McKinley Facilities to open Shortcuts. Tap <b>Open</b>.</p>
+    </div>
+    <div id="pj-yWeb" class="hidden">
+      <p class="hint" style="margin:10px 4px 6px">Open Yardi in Safari, sign in, go to the screen you use to look up work orders, then copy the address from the address bar and paste it here.</p>
+      <label for="pj-yUrl">Yardi address</label>
+      <input id="pj-yUrl" type="text" inputmode="url" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="https://…">
+    </div>
+    <p class="hint" style="margin:10px 4px 0">Either way, the work order number is copied first so you can paste it into search. Your Yardi password is never saved here.</p>
     <div class="row foot"><button type="button" id="pj-yCancel">Cancel</button><button class="primary" value="save">Save</button></div>
   </form>
 </dialog>

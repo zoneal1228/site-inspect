@@ -124,30 +124,41 @@ function onFileRows(el, getList) {
 // "Open in Yardi" copies a number and opens your Yardi page, where you're signed in as usual.
 const woList = p => String(p.wo || '').split(/[\s,;]+/).map(x => x.replace(/^#/, '')).filter(Boolean);
 const yardiUrl = () => { try { return localStorage.getItem('yardiUrl') || ''; } catch { return ''; } };
+// 'app' = MaintenanceIQ through the "Open MaintenanceIQ" Shortcut; 'web' = the saved Yardi address.
+const yardiMode = () => { try { return localStorage.getItem('yardiMode') || (yardiUrl() ? 'web' : ''); } catch { return ''; } };
+const SHORTCUT = 'Open MaintenanceIQ';
+const drawYMode = () => { const m = segValue($('yMode')); $('yApp').classList.toggle('hidden', m !== 'app'); $('yWeb').classList.toggle('hidden', m !== 'web'); };
+$('yMode').addEventListener('change', drawYMode);
 let yardiAfter = null;
 function yardiSettings(then) {
   yardiAfter = then || null;
   $('yUrl').value = yardiUrl();
+  segSet($('yMode'), yardiMode() || 'app'); drawYMode();
   $('yardiDlg').showModal();
 }
 $('yCancel').onclick = () => $('yardiDlg').close();
 $('yardiForm').addEventListener('submit', e => {
   e.preventDefault();
+  const mode = segValue($('yMode'));
   let u = $('yUrl').value.trim();
   if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
   if (u) { try { new URL(u); } catch { return toast('That does not look like a web address', 3500); } }
-  try { u ? localStorage.setItem('yardiUrl', u) : localStorage.removeItem('yardiUrl'); } catch {}
+  if (mode === 'web' && !u) return toast('Paste your Yardi address first', 3500);
+  try { u ? localStorage.setItem('yardiUrl', u) : localStorage.removeItem('yardiUrl'); localStorage.setItem('yardiMode', mode); } catch {}
   $('yardiDlg').close();
-  toast(u ? 'Yardi link saved' : 'Yardi link removed');
+  toast(mode === 'app' ? 'Set to open MaintenanceIQ' : 'Yardi link saved');
   const then = yardiAfter; yardiAfter = null;
-  if (u && then) then();
+  if (then) then();
 });
 // copy = text to put on the clipboard first (a work order or unit number), so it can be pasted into Yardi's search.
 function openYardi(copy) {
-  const url = yardiUrl();
-  if (!url) return yardiSettings();
-  if (copy) { navigator.clipboard?.writeText(copy).catch(() => {}); toast(`Copied ${copy}. Paste it into Yardi's search.`, 4000); }
-  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  const mode = yardiMode();
+  if (!mode) return yardiSettings(() => cur && renderDetail());
+  const app = mode === 'app';
+  if (copy) { navigator.clipboard?.writeText(copy).catch(() => {}); toast(`Copied ${copy}. Paste it into ${app ? 'MaintenanceIQ' : "Yardi's"} search.`, 4000); }
+  const a = document.createElement('a');
+  if (app) a.href = 'shortcuts://run-shortcut?name=' + encodeURIComponent(SHORTCUT);
+  else { a.href = yardiUrl(); a.target = '_blank'; a.rel = 'noopener'; }
   document.body.appendChild(a); a.click(); a.remove();
 }
 
@@ -282,8 +293,8 @@ async function renderDetail() {
     <div class="row1">${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
       </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}${p.unit ? ` · Unit ${esc(p.unit)}` : ''}</div>` : p.unit ? `<div class="prop">Unit ${esc(p.unit)}</div>` : ''}
     <div class="yardi" id="pj-yardi">
-      <div class="yh"><span><b>Yardi</b>${woList(p).length ? ` · ${woList(p).length} work order${woList(p).length === 1 ? '' : 's'}` : p.unit ? ' · no work orders linked' : ''}</span><button type="button" class="yopen" data-y="open">${ic('link')}Open in Yardi</button></div>
-      ${woList(p).length ? `<div class="wos">${woList(p).map(w => `<button type="button" data-wo="${esc(w)}" aria-label="Copy work order ${esc(w)} and open Yardi">WO #${esc(w)}</button>`).join('')}</div>` : ''}
+      <div class="yh"><span><b>Yardi</b>${woList(p).length ? ` · ${woList(p).length} work order${woList(p).length === 1 ? '' : 's'}` : p.unit ? ' · no work orders linked' : ''}</span><button type="button" class="yopen" data-y="open">${ic('link')}${yardiMode() === 'web' ? 'Open in Yardi' : 'Open MaintenanceIQ'}</button></div>
+      ${woList(p).length ? `<div class="wos">${woList(p).map(w => `<button type="button" data-wo="${esc(w)}" aria-label="Copy work order ${esc(w)} and open ${yardiMode() === 'web' ? 'Yardi' : 'MaintenanceIQ'}">WO #${esc(w)}</button>`).join('')}</div>` : ''}
     </div>
     <div class="nextc"><b>Project Owner:</b> ${p.owner ? esc(p.owner) : '<span style="color:var(--mute)">Not set</span>'}</div>
     ${p.nextStep && !ups.some(u => u.next) ? `<div class="nextc"><b>Next steps:</b> ${esc(p.nextStep)}</div>` : ''}
@@ -459,7 +470,7 @@ $('menuBtn').onclick = () => {
 $('mArch').onclick = () => { $('menuDlg').close(); setArchived(cur, !cur.archived, renderDetail); };
 $('mClose').onclick = () => $('menuDlg').close();
 $('mEdit').onclick = () => { $('menuDlg').close(); openProjDlg(cur); };
-$('mYardi').onclick = () => { $('menuDlg').close(); yardiSettings(); };
+$('mYardi').onclick = () => { $('menuDlg').close(); yardiSettings(() => cur && renderDetail()); };
 $('mPdf').onclick = () => { $('menuDlg').close(); exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name}); };
 $('mDone').onclick = async () => {
   $('menuDlg').close();
