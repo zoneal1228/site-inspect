@@ -119,6 +119,38 @@ function onFileRows(el, getList) {
   el.onkeydown = e => { if (e.key === 'Enter') el.onclick(e); };
 }
 
+/* ---------- Yardi link ---------- */
+// No connection to Yardi: each project just keeps its unit and work order numbers, and
+// "Open in Yardi" copies a number and opens your Yardi page, where you're signed in as usual.
+const woList = p => String(p.wo || '').split(/[\s,;]+/).map(x => x.replace(/^#/, '')).filter(Boolean);
+const yardiUrl = () => { try { return localStorage.getItem('yardiUrl') || ''; } catch { return ''; } };
+let yardiAfter = null;
+function yardiSettings(then) {
+  yardiAfter = then || null;
+  $('yUrl').value = yardiUrl();
+  $('yardiDlg').showModal();
+}
+$('yCancel').onclick = () => $('yardiDlg').close();
+$('yardiForm').addEventListener('submit', e => {
+  e.preventDefault();
+  let u = $('yUrl').value.trim();
+  if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u;
+  if (u) { try { new URL(u); } catch { return toast('That does not look like a web address', 3500); } }
+  try { u ? localStorage.setItem('yardiUrl', u) : localStorage.removeItem('yardiUrl'); } catch {}
+  $('yardiDlg').close();
+  toast(u ? 'Yardi link saved' : 'Yardi link removed');
+  const then = yardiAfter; yardiAfter = null;
+  if (u && then) then();
+});
+// copy = text to put on the clipboard first (a work order or unit number), so it can be pasted into Yardi's search.
+function openYardi(copy) {
+  const url = yardiUrl();
+  if (!url) return yardiSettings();
+  if (copy) { navigator.clipboard?.writeText(copy).catch(() => {}); toast(`Copied ${copy}. Paste it into Yardi's search.`, 4000); }
+  const a = document.createElement('a'); a.href = url; a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
 /* ---------- UI helpers ---------- */
 function toast(msg, ms = 2600, action) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -180,7 +212,7 @@ async function renderHome() {
   $('filters').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l} <small>${counts[k]}</small></button>`).join('');
   const q = query.toLowerCase();
   const list = projects.filter(p => inFilter(p, filter))
-    .filter(p => !q || [p.name, p.property, p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
+    .filter(p => !q || [p.name, p.property, p.unit, p.wo, p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
   if (!projects.length) {
     $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
@@ -248,7 +280,11 @@ async function renderDetail() {
   $('title').textContent = p.name;
   $('summary').innerHTML = `
     <div class="row1">${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
-      </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}</div>` : ''}
+      </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}${p.unit ? ` · Unit ${esc(p.unit)}` : ''}</div>` : p.unit ? `<div class="prop">Unit ${esc(p.unit)}</div>` : ''}
+    <div class="yardi" id="pj-yardi">
+      <div class="yh"><span><b>Yardi</b>${woList(p).length ? ` · ${woList(p).length} work order${woList(p).length === 1 ? '' : 's'}` : p.unit ? ' · no work orders linked' : ''}</span><button type="button" class="yopen" data-y="open">${ic('link')}Open in Yardi</button></div>
+      ${woList(p).length ? `<div class="wos">${woList(p).map(w => `<button type="button" data-wo="${esc(w)}" aria-label="Copy work order ${esc(w)} and open Yardi">WO #${esc(w)}</button>`).join('')}</div>` : ''}
+    </div>
     <div class="nextc"><b>Project Owner:</b> ${p.owner ? esc(p.owner) : '<span style="color:var(--mute)">Not set</span>'}</div>
     ${p.nextStep && !ups.some(u => u.next) ? `<div class="nextc"><b>Next steps:</b> ${esc(p.nextStep)}</div>` : ''}
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
@@ -256,6 +292,10 @@ async function renderDetail() {
     <div class="actions"><button id="pj-dEdit">${ic('pencil')}Edit</button><button id="pj-dPdf">${ic('share')}Share PDF</button></div>
     <div class="meta" style="margin-top:10px">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
   $('dEdit').onclick = () => openProjDlg(cur);
+  $('yardi').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    openYardi(b.dataset.wo || woList(cur)[0] || cur.unit || '');
+  };
   if ($('basePics')) $('basePics').onclick = e => { if (e.target.matches('img')) openViewer(cur.photos, +e.target.dataset.i); };
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
   // Every file on the project, from setup and from each update, newest first.
@@ -347,7 +387,7 @@ function openProjDlg(p) {
   projFiles = [...(p?.files || [])]; drawProjFiles();
   $('projH').textContent = p ? 'Edit project' : 'New project';
   $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
-  $('pOwner').value = p?.owner || ''; $('pDesc').value = p?.desc || '';
+  $('pOwner').value = p?.owner || ''; $('pUnit').value = p?.unit || ''; $('pWo').value = p?.wo || ''; $('pDesc').value = p?.desc || '';
   $('pPrio').checked = !!p?.priority; segSet($('pStatus'), p?.status || 'active');
   $('projDlg').showModal();
 }
@@ -358,7 +398,7 @@ $('projForm').addEventListener('submit', async e => {
   const typed = $('pProp').value.trim();
   const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
     name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
-    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), desc: $('pDesc').value.trim(), photos: basePhotos, files: projFiles, updated: Date.now(),
+    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), unit: $('pUnit').value.trim(), wo: woList({wo: $('pWo').value}).join(', '), desc: $('pDesc').value.trim(), photos: basePhotos, files: projFiles, updated: Date.now(),
   });
   await put('projects', p);
   $('projDlg').close();
@@ -419,6 +459,7 @@ $('menuBtn').onclick = () => {
 $('mArch').onclick = () => { $('menuDlg').close(); setArchived(cur, !cur.archived, renderDetail); };
 $('mClose').onclick = () => $('menuDlg').close();
 $('mEdit').onclick = () => { $('menuDlg').close(); openProjDlg(cur); };
+$('mYardi').onclick = () => { $('menuDlg').close(); yardiSettings(); };
 $('mPdf').onclick = () => { $('menuDlg').close(); exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name}); };
 $('mDone').onclick = async () => {
   $('menuDlg').close();
@@ -487,7 +528,7 @@ async function buildSummary() {
     L.push('', `== ${head} (${group.length}) ==`);
     group.forEach(({p, ups, last, lastAt, next, stale}, i) => {
       L.push('', `${i + 1}. ${p.name}${p.priority ? ' [HIGH PRIORITY]' : ''}`);
-      const who = [p.property && 'Property: ' + p.property, p.owner && 'Owner: ' + p.owner].filter(Boolean);
+      const who = [p.property && 'Property: ' + p.property, p.unit && 'Unit ' + p.unit, p.owner && 'Owner: ' + p.owner, woList(p).length && 'Yardi WO #' + woList(p).join(', #')].filter(Boolean);
       if (who.length) L.push('   ' + who.join(' · '));
       L.push(`   Opened ${mdy(p.created)} (${daysAgo(p.created)} days) · ${ups.length} update${ups.length === 1 ? '' : 's'} · last activity ${daysAgo(lastAt) === 0 ? 'today' : mdy(lastAt)}`);
       L.push('   Status: ' + (last ? gist(last, 160, true) : p.desc ? short(p.desc, 160, true) : 'No updates yet.'));
@@ -662,6 +703,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     if (prop || p.property) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute(); doc.text([p.property, prop?.address].filter(Boolean).join('  ·  '), M + 10, y + 32); }
     y += boxH + 8;
     if (p.owner) { lines('Project Owner: ' + p.owner, 10.5, 'bold'); y += 2; }
+    if (p.unit || woList(p).length) { lines([p.unit && 'Unit ' + p.unit, woList(p).length && 'Yardi work orders: #' + woList(p).join(', #')].filter(Boolean).join('   ·   '), 10, 'normal', mute); y += 2; }
     if (p.nextStep && !allUps.some(u => u.next)) { lines('Next steps: ' + p.nextStep, 10.5, 'bold'); y += 2; }
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
     if (p.files?.length) { lines('Files: ' + p.files.map(f => f.name).join(', '), 10, 'normal', mute); y += 2; }
