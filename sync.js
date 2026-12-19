@@ -1,6 +1,8 @@
-// Home PC sync: copies inspections, projects and their photos to the McKinley Facilities
-// server on your home PC (over Tailscale). The iPhone stays the main copy; the PC
-// keeps a full copy, and anything deleted here is moved to a trash folder there.
+// Home PC sync: keeps inspections, projects, photos and files the same on every device,
+// through the McKinley Facilities server on your home PC (over Tailscale).
+// Two-way: each device sends what changed on it and takes what is newer on the PC.
+// When the same record changed in two places, the newest change wins. Anything deleted
+// is moved to a trash folder on the PC and then removed from the other devices.
 'use strict';
 {
 const KINDS = ['insp', 'items', 'projects', 'updates'];      // parents before children
@@ -15,6 +17,10 @@ const stores = () => window.SyncStores || {};
 const cfg = () => { try { return JSON.parse(localStorage.getItem('syncCfg') || 'null'); } catch { return null; } };
 const dels = () => { try { return JSON.parse(localStorage.getItem('syncDel') || '[]'); } catch { return []; } };
 const setDels = l => localStorage.setItem('syncDel', JSON.stringify(l));
+// Records changed on this device since they were last sent. A record that was deleted on
+// another device is removed here unless it changed here since (for example, Undo).
+const touched = () => { try { return new Set(JSON.parse(localStorage.getItem('syncTouched') || '[]')); } catch { return new Set(); } };
+const setTouched = t => localStorage.setItem('syncTouched', JSON.stringify([...t]));
 const normUrl = u => { u = String(u || '').trim().replace(/\/+$/, ''); if (u && !/^https?:\/\//i.test(u)) u = 'https://' + u; return u; };
 
 let state = {s: cfg() ? 'idle' : 'off', msg: ''};
@@ -39,7 +45,37 @@ const queueDelete = (kind, id) => { if (!KINDS.includes(kind)) return; const l =
 const unqueue = id => { const l = dels(); if (l.some(d => d.id === id)) setDels(l.filter(d => d.id !== id)); };
 
 let running = false, again = false, timer = null;
-function dirty() { clearTimeout(timer); timer = setTimeout(run, 4000); }
+function dirty(id) {
+  if (id) { const t = touched(); if (!t.has(id)) { t.add(id); setTouched(t); } }
+  clearTimeout(timer); timer = setTimeout(run, 4000);
+}
+
+// Copy one record (with its photos and files) from the PC into this device.
+async function pull(c, kind, id, local) {
+  let rec;
+  try { rec = await (await call(c, 'GET', `rec/${kind}/${encodeURIComponent(id)}`)).json(); }
+  catch (e) { if (e.message === 'Server error 404') return false; throw e; }   // deleted in the meantime
+  const mine = local ? photosOf(kind, local) : [], myFiles = local ? filesOf(kind, local) : [];
+  const same = !!local && (rec.photoSig || '') === fullSig(mine, myFiles);   // photos and files unchanged: keep ours
+  let blobs = same ? mine : [];
+  if (!same) for (let i = 0; i < (rec.photoCount || 0); i++) {
+    const b = await (await call(c, 'GET', `photo/${encodeURIComponent(id)}/${i}`)).blob();
+    blobs.push(b.type === 'image/jpeg' ? b : new Blob([b], {type: 'image/jpeg'}));
+  }
+  const out = withPhotos(kind, rec, blobs);
+  if (rec.fileCount && Array.isArray(rec.files)) {
+    out.files = [];
+    for (let i = 0; i < rec.fileCount; i++) {
+      const meta = rec.files[i] || {name: 'File ' + (i + 1)}, type = meta.type || 'application/octet-stream';
+      if (same && myFiles[i]) { out.files.push({...meta, blob: myFiles[i].blob}); continue; }
+      const b = await (await call(c, 'GET', `file/${encodeURIComponent(id)}/${i}`)).blob();
+      out.files.push({...meta, blob: new Blob([b], {type})});
+    }
+  } else if (kind === 'updates' || kind === 'projects') out.files = [];
+  delete out.photoCount; delete out.photoSig; delete out.fileCount;
+  await stores()[kind].raw(out);
+  return true;
+}
 
 async function run() {
   const c = cfg();
@@ -50,18 +86,31 @@ async function run() {
   try {
     setState('syncing', 'Checking…');
     const man = await (await call(c, 'GET', 'manifest')).json();
+    const pend = new Set(dels().map(d => d.id));   // deleted here: never fetch these back
     for (const d of dels()) {
       await call(c, 'DELETE', `rec/${d.k}/${encodeURIComponent(d.id)}`);
       setDels(dels().filter(x => x.id !== d.id));
     }
-    const todo = [];
+    const trash = new Set(man.trash || []), t = touched(), changed = new Set();
+    const todo = [], gets = [];
     for (const kind of KINDS) {
       const st = stores()[kind]; if (!st) continue;
-      for (const r of await st.all()) {
-        const v = r._v || r.created || 1, m = man[kind]?.[r.id];
-        if (!m || m.u < v) todo.push({kind, r, v, m});
+      const mine = new Map((await st.all()).map(r => [r.id, r]));
+      for (const [id, r] of mine) {
+        const v = r._v || r.created || 1, m = man[kind]?.[id];
+        if (!m && trash.has(id) && !t.has(id)) { await st.drop(id); changed.add(kind); }   // deleted on another device
+        else if (!m || m.u < v) todo.push({kind, r, v, m});                                // newer here: send it
+        else if (m.u > v) gets.push({kind, id, local: r});                                 // newer on the PC: take it
       }
+      for (const id of Object.keys(man[kind] || {}))
+        if (!mine.has(id) && !pend.has(id)) gets.push({kind, id});                         // new from another device
     }
+    let got = 0;
+    for (const {kind, id, local} of gets) {
+      setState('syncing', `Getting ${++got} of ${gets.length}…`);
+      if (await pull(c, kind, id, local)) changed.add(kind);
+    }
+    if (changed.size) dispatchEvent(new CustomEvent('sync-pulled', {detail: [...changed]}));
     for (const {kind, r, v, m} of todo) {
       setState('syncing', `Sending ${++sent} of ${todo.length}…`);
       const blobs = photosOf(kind, r), files = filesOf(kind, r), sig = fullSig(blobs, files);
@@ -78,6 +127,9 @@ async function run() {
       if (blobs.length || files.length) { rec.photoCount = blobs.length; rec.photoSig = sig; }
       if (files.length) rec.fileCount = files.length;
       await call(c, 'PUT', `rec/${kind}/${encodeURIComponent(r.id)}`, JSON.stringify(rec), 'application/json');
+      // Sent. It only counts as "changed here" again if it was edited while sending.
+      const now = await stores()[kind].get(r.id);
+      if (!now || (now._v || now.created || 1) === v) { const tt = touched(); tt.delete(r.id); setTouched(tt); }
     }
     localStorage.setItem('lastSync', Date.now());
     setState('ok');
@@ -89,40 +141,13 @@ async function run() {
   }
 }
 
-// Bring back anything on the PC that is not on this iPhone (e.g. after reinstalling the app).
-async function restore(onProgress) {
-  const c = cfg(); if (!c) throw new Error('Sync is not set up');
-  const man = await (await call(c, 'GET', 'manifest')).json();
-  const pending = new Set(dels().map(d => d.id));
-  let added = 0;
-  for (const kind of KINDS) {
-    const st = stores()[kind]; if (!st) continue;
-    const have = new Set((await st.all()).map(r => r.id));
-    for (const id of Object.keys(man[kind] || {})) {
-      if (have.has(id) || pending.has(id)) continue;
-      const rec = await (await call(c, 'GET', `rec/${kind}/${encodeURIComponent(id)}`)).json();
-      const blobs = [];
-      for (let i = 0; i < (rec.photoCount || 0); i++) {
-        const b = await (await call(c, 'GET', `photo/${encodeURIComponent(id)}/${i}`)).blob();
-        blobs.push(b.type === 'image/jpeg' ? b : new Blob([b], {type: 'image/jpeg'}));
-      }
-      const out = withPhotos(kind, rec, blobs);
-      if (rec.fileCount && Array.isArray(rec.files)) {
-        out.files = [];
-        for (let i = 0; i < rec.fileCount; i++) {
-          const meta = rec.files[i] || {name: 'File ' + (i + 1)}, type = meta.type || 'application/octet-stream';
-          const b = await (await call(c, 'GET', `file/${encodeURIComponent(id)}/${i}`)).blob();
-          out.files.push({...meta, blob: new Blob([b], {type})});
-        }
-      }
-      delete out.photoCount; delete out.photoSig; delete out.fileCount;
-      await st.put(out);
-      onProgress?.(++added);
-    }
-  }
-  return added;
+// "Get everything now": a full sync, which also brings over anything on the PC that is missing here.
+async function restore() {
+  if (!cfg()) throw new Error('Sync is not set up');
+  while (running) await new Promise(r => setTimeout(r, 300));
+  await run();
+  if (state.s !== 'ok') { const e = new Error(state.msg || "Couldn't reach your home PC."); e.code = state.s; throw e; }
 }
-
 async function test(url, key) {
   const c = {url: normUrl(url), key: String(key || '').trim().toUpperCase()};
   await call(c, 'GET', 'health');
@@ -146,7 +171,7 @@ function paint() {
   const c = cfg(), last = window.SiteSync.lastSync();
   const [dot, text] = !c ? ['', 'Not set up. Keep a copy of every inspection, project and photo on your home PC.']
     : state.s === 'syncing' ? ['busy', state.msg || 'Syncing…']
-    : state.s === 'ok' || (state.s === 'idle' && last) ? ['ok', `Synced ${last ? ago(last) : ''}. Everything is saved on your home PC.`]
+    : state.s === 'ok' || (state.s === 'idle' && last) ? ['ok', `Synced ${last ? ago(last) : ''}. Your devices share everything through your home PC.`]
     : state.s === 'offline' ? ['warn', `Can't reach your home PC right now. Check that Tailscale is on. Changes stay on this iPhone and sync when it's back.`]
     : state.s === 'drive' ? ['warn', "Your home PC's storage drive (E:) isn't connected. Changes will sync once it's back."]
     : state.s === 'key' ? ['bad', 'The home PC did not accept the sync key. Tap Settings to fix it.']
@@ -189,19 +214,15 @@ if ($('syncCard')) {
   });
   $('syncOff').onclick = () => { window.SiteSync.forget(); $('syncDlg').close(); };
   $('syncRestore').onclick = async () => {
-    $('syncMsg').textContent = 'Looking for anything missing on this iPhone…';
-    try {
-      const n = await restore(k => { $('syncMsg').textContent = `Restored ${k}…`; });
-      $('syncMsg').textContent = n ? `Restored ${n} item${n === 1 ? '' : 's'}. Reloading…` : 'Everything on the home PC is already on this iPhone.';
-      if (n) setTimeout(() => location.reload(), 1200);
-    } catch (err) {
-      $('syncMsg').textContent = err.code === 'offline' ? "Couldn't reach your home PC." : err.message;
-    }
+    $('syncMsg').textContent = 'Syncing with your home PC…';
+    try { await restore(); $('syncMsg').textContent = 'Done. This device has everything from your home PC.'; }
+    catch (err) { $('syncMsg').textContent = err.code === 'offline' ? "Couldn't reach your home PC." : err.message; }
   };
 }
 
 addEventListener('online', () => run());
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') run(); });
-setInterval(() => { if (document.visibilityState === 'visible') run(); }, 5 * 60 * 1000);
+// While the app is open, check for changes from other devices every minute.
+setInterval(() => { if (document.visibilityState === 'visible') run(); }, 60 * 1000);
 setTimeout(run, 1500);
 }

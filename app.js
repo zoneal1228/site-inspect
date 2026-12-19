@@ -38,10 +38,12 @@ const SYNCED = ['insp', 'items'];
 const put = (store, v, keep) => {
   const tracked = !keep && SYNCED.includes(store);
   if (tracked) { v._v = Date.now(); window.SiteSync?.unqueue(v.id); }
-  return tx(store, 'readwrite', s => s.put(v)).then(r => { if (tracked) window.SiteSync?.dirty(); return r; });
+  return tx(store, 'readwrite', s => s.put(v)).then(r => { if (tracked) window.SiteSync?.dirty(v.id); return r; });
 };
 const del = (store, k) => tx(store, 'readwrite', s => s.delete(k)).then(r => { if (SYNCED.includes(store)) window.SiteSync?.queueDelete(store, k); return r; });
-window.SyncStores = Object.assign(window.SyncStores || {}, Object.fromEntries(SYNCED.map(n => [n, {all: () => all(n), put: v => put(n, v, true)}])));
+window.SyncStores = Object.assign(window.SyncStores || {}, Object.fromEntries(SYNCED.map(n => [n, {all: () => all(n), get: k => get(n, k),
+  // raw = from the home PC: stored as is, without marking it as a change to send back
+  raw: v => tx(n, 'readwrite', s => s.put(v)), drop: k => tx(n, 'readwrite', s => s.delete(k))}])));
 const get = (store, k) => tx(store, 'readonly', s => s.get(k));
 const all = store => tx(store, 'readonly', s => s.getAll());
 const itemsOf = inspId => tx('items', 'readonly', s => s.index('insp').getAll(inspId));
@@ -948,6 +950,19 @@ if ('serviceWorker' in navigator) {
     document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
   }).catch(() => {});
 }
+// Changes from other devices arrived through home PC sync: redraw what's on screen.
+async function syncRefresh(kinds) {
+  if (!kinds.some(k => k === 'insp' || k === 'items')) return;
+  const open = document.querySelector('dialog[open]');
+  if (open) return open.addEventListener('close', () => syncRefresh(kinds), {once: true});
+  if (!$('detail').classList.contains('hidden') && cur) {
+    const fresh = await get('insp', cur.id);
+    if (!fresh) return renderHome();
+    cur = fresh; $('title').textContent = cur.name; return renderItems();
+  }
+  if (!$('home').classList.contains('hidden')) renderHome();
+}
+addEventListener('sync-pulled', e => syncRefresh(e.detail || []));
 // Ask Claude photo review was removed (version 39): forget any saved key.
 try { localStorage.removeItem('claudeKey'); } catch {}
 const startId = location.hash.slice(1);

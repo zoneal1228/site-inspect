@@ -46,10 +46,12 @@ const SYNCED = ['projects', 'updates'];
 const put = (store, v, keep) => {
   const tracked = !keep && SYNCED.includes(store);
   if (tracked) { v._v = Date.now(); window.SiteSync?.unqueue(v.id); }
-  return tx(store, 'readwrite', s => s.put(v)).then(r => { if (tracked) window.SiteSync?.dirty(); return r; });
+  return tx(store, 'readwrite', s => s.put(v)).then(r => { if (tracked) window.SiteSync?.dirty(v.id); return r; });
 };
 const del = (store, k) => tx(store, 'readwrite', s => s.delete(k)).then(r => { if (SYNCED.includes(store)) window.SiteSync?.queueDelete(store, k); return r; });
-window.SyncStores = Object.assign(window.SyncStores || {}, Object.fromEntries(SYNCED.map(n => [n, {all: () => all(n), put: v => put(n, v, true)}])));
+window.SyncStores = Object.assign(window.SyncStores || {}, Object.fromEntries(SYNCED.map(n => [n, {all: () => all(n), get: k => get(n, k),
+  // raw = from the home PC: stored as is, without marking it as a change to send back
+  raw: v => tx(n, 'readwrite', s => s.put(v)), drop: k => tx(n, 'readwrite', s => s.delete(k))}])));
 const get = (store, k) => tx(store, 'readonly', s => s.get(k));
 const all = store => tx(store, 'readonly', s => s.getAll());
 const updatesOf = id => tx('updates', 'readonly', s => s.index('proj').getAll(id)).then(l => l.sort((a, b) => b.created - a.created));
@@ -318,6 +320,19 @@ $('dFileIn').addEventListener('change', async e => {
   } catch (err) { toast('Could not attach: ' + err.message, 4000); }
 });
 $('back').onclick = () => history.back();
+// Changes from other devices arrived through home PC sync: redraw what's on screen.
+async function syncRefresh(kinds) {
+  if (!kinds.some(k => k === 'projects' || k === 'updates')) return;
+  const open = document.querySelector('dialog[open]');
+  if (open) return open.addEventListener('close', () => syncRefresh(kinds), {once: true});
+  if (!$('detail').classList.contains('hidden') && cur) {
+    const fresh = await get('projects', cur.id);
+    if (!fresh) { cur = null; show('home'); return renderHome(); }
+    cur = fresh; $('title').textContent = cur.name; return renderDetail();
+  }
+  renderHome();
+}
+addEventListener('sync-pulled', e => syncRefresh(e.detail || []));
 addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden')) { cur = null; show('home'); renderHome(); } });
 
 /* ---------- project dialog ---------- */
