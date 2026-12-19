@@ -113,17 +113,23 @@ function show(view) {
 
 /* ---------- home ---------- */
 async function lastUpdates() {
-  const map = new Map();
-  for (const u of await all('updates')) { const m = map.get(u.projectId); if (!m || u.created > m.created) map.set(u.projectId, u); }
+  const map = new Map(), nexts = new Map();
+  for (const u of await all('updates')) {
+    const m = map.get(u.projectId); if (!m || u.created > m.created) map.set(u.projectId, u);
+    const n = nexts.get(u.projectId); if (u.next && (!n || u.created > n.created)) nexts.set(u.projectId, u);
+  }
+  map.nexts = nexts;
   return map;
 }
+// The newest "next steps" written on an update; projects from before this change may still carry one on the project.
+const nextOf = (p, nexts) => nexts.get(p.id)?.next || p.nextStep || '';
 async function renderHome() {
   const projects = await all('projects'), last = await lastUpdates();
   const counts = Object.fromEntries(FILTERS.map(([k]) => [k, projects.filter(p => inFilter(p, k)).length]));
   $('filters').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l} <small>${counts[k]}</small></button>`).join('');
   const q = query.toLowerCase();
   const list = projects.filter(p => inFilter(p, filter))
-    .filter(p => !q || [p.name, p.property, p.nextStep, p.desc, last.get(p.id)?.text].join(' ').toLowerCase().includes(q))
+    .filter(p => !q || [p.name, p.property, p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
   if (!projects.length) {
     $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
@@ -131,12 +137,13 @@ async function renderHome() {
   }
   if (!list.length) { $('list').innerHTML = `<div class="empty">${filter === 'archived' && !q ? 'No archived projects. Swipe left on a project to archive it.' : 'Nothing matches.'}</div>`; return; }
   $('list').innerHTML = list.map(p => {
-    const u = last.get(p.id), pic = u?.photos?.[0] || p.photos?.[0];
+    const u = last.get(p.id), pic = u?.photos?.[0] || p.photos?.[0], nx = nextOf(p, last.nexts);
     return `<div class="sw" data-id="${p.id}"><div class="sw-acts" aria-hidden="true"><button class="arch" data-sw="arch" tabindex="-1">${ic('archive')}${p.archived ? 'Unarchive' : 'Archive'}</button><button class="del" data-sw="del" tabindex="-1">${ic('trash')}Delete</button></div><button class="card proj" data-id="${p.id}">
       <div class="t"><b>${esc(p.name)}</b>${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span></div>
       ${p.property ? `<span class="prop">${esc(p.property)}</span>` : ''}
       ${u?.text ? `<div class="last">${esc(u.text)}</div>` : ''}
-      ${p.nextStep ? `<div class="next"><b>Next:</b> ${esc(p.nextStep)}</div>` : ''}
+      ${p.owner ? `<div class="next"><b>Owner:</b> ${esc(p.owner)}</div>` : ''}
+      ${nx ? `<div class="next"><b>Next steps:</b> ${esc(nx)}</div>` : ''}
       <div class="meta">${pic ? `<img src="${urlFor(pic)}" alt="">` : ''}<span>${p.archived ? `Archived ${ago(p.archived)}` : `Updated ${ago(p.updated)}`}</span></div>
     </button></div>`;
   }).join('');
@@ -223,7 +230,8 @@ async function renderDetail() {
   $('summary').innerHTML = `
     <div class="row1">${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
       </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}</div>` : ''}
-    <div class="nextc"><b>Next step:</b> ${p.nextStep ? esc(p.nextStep) : '<span style="color:var(--mute)">None set</span>'}</div>
+    <div class="nextc"><b>Project Owner:</b> ${p.owner ? esc(p.owner) : '<span style="color:var(--mute)">Not set</span>'}</div>
+    ${p.nextStep && !ups.some(u => u.next) ? `<div class="nextc"><b>Next steps:</b> ${esc(p.nextStep)}</div>` : ''}
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
     ${p.photos?.length ? `<div class="base-h">Baseline photos (${p.photos.length})</div><div class="pics" id="pj-basePics">${p.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Baseline photo ${i + 1}">`).join('')}</div>` : ''}
     <div class="actions"><button id="pj-dEdit">${ic('pencil')}Edit</button><button id="pj-dPdf">${ic('share')}Share PDF</button></div>
@@ -236,6 +244,7 @@ async function renderDetail() {
     <div class="card upd" data-id="${u.id}">
       <div class="when">${fmtTime(u.created)}</div>
       ${u.text ? `<div class="txt">${esc(u.text)}</div>` : ''}
+      ${u.next ? `<div class="unext"><b>Next steps:</b> ${esc(u.next)}</div>` : ''}
       ${u.photos?.length ? `<div class="pics">${u.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Photo ${i + 1}">`).join('')}</div>` : ''}
       <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
     </div>`).join('') : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No updates yet</p><p>Tap <b>Add update</b> to log progress or add photos.</p></div>`;
@@ -274,7 +283,7 @@ function openProjDlg(p) {
   editing = p; basePhotos = [...(p?.photos || [])]; drawBase();
   $('projH').textContent = p ? 'Edit project' : 'New project';
   $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
-  $('pNext').value = p?.nextStep || ''; $('pDesc').value = p?.desc || '';
+  $('pOwner').value = p?.owner || ''; $('pDesc').value = p?.desc || '';
   $('pPrio').checked = !!p?.priority; segSet($('pStatus'), p?.status || 'active');
   $('projDlg').showModal();
 }
@@ -285,7 +294,7 @@ $('projForm').addEventListener('submit', async e => {
   const typed = $('pProp').value.trim();
   const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
     name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
-    priority: $('pPrio').checked ? 1 : 0, nextStep: $('pNext').value.trim(), desc: $('pDesc').value.trim(), photos: basePhotos, updated: Date.now(),
+    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), desc: $('pDesc').value.trim(), photos: basePhotos, updated: Date.now(),
   });
   await put('projects', p);
   $('projDlg').close();
@@ -301,7 +310,7 @@ $('uStrip').onclick = e => { const b = e.target.closest('button'); if (b) { phot
 function openUpdDlg(u) {
   editUpd = u; photos = [...(u?.photos || [])];
   $('updH2').textContent = u ? 'Edit update' : 'Add update';
-  $('uText').value = u?.text || ''; $('uNext').value = cur.nextStep || '';
+  $('uText').value = u?.text || ''; $('uNext').value = u?.next || '';
   drawStrip(); $('updDlg').showModal();
 }
 async function addFiles(files) {
@@ -318,10 +327,11 @@ $('updCancel').onclick = () => $('updDlg').close();
 $('updForm').addEventListener('submit', async e => {
   e.preventDefault();
   const text = $('uText').value.trim();
-  if (!text && !photos.length) return toast('Add a note or a photo');
-  const u = Object.assign(editUpd || {id: uid(), projectId: cur.id, created: Date.now()}, {text, photos});
+  const next = $('uNext').value.trim();
+  if (!text && !photos.length && !next) return toast('Add a note, a photo or next steps');
+  const u = Object.assign(editUpd || {id: uid(), projectId: cur.id, created: Date.now()}, {text, photos, next});
   await put('updates', u);
-  cur.nextStep = $('uNext').value.trim(); cur.updated = Date.now();
+  cur.updated = Date.now();
   await put('projects', cur);
   $('updDlg').close(); renderDetail();
 });
@@ -439,6 +449,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
       y += S;
     }
   };
+  const nexts = (await lastUpdates()).nexts;
   const sorted = [...projects].sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.priority - a.priority) || (b.updated - a.updated));
 
   // Cover header
@@ -459,7 +470,8 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     lines('Summary', 13, 'bold'); y += 2;
     for (const p of sorted) {
       doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5);
-      const nxt = doc.splitTextToSize(p.nextStep ? 'Next: ' + p.nextStep : '', CW - 250);
+      const nx = nextOf(p, nexts);
+      const nxt = [p.owner && 'Owner: ' + p.owner, nx && 'Next: ' + nx].filter(Boolean).flatMap(t => doc.splitTextToSize(t, CW - 250));
       const h = Math.max(16, nxt.length * 12 + 4);
       need(h);
       let x = pill(STATUS[p.status].toUpperCase(), COLORS[p.status], M, y + 10);
@@ -474,7 +486,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
   }
 
   for (const p of sorted) {
-    const ups = (await updatesOf(p.id)).filter(u => u.created >= since);
+    const allUps = await updatesOf(p.id), ups = allUps.filter(u => u.created >= since);
     need(90);
     doc.setFillColor(238, 236, 232);
     const prop = propOf(p.property);
@@ -492,7 +504,8 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     for (const [l, c] of pills) px = pill(l, c, px, y + 15);
     if (prop || p.property) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute(); doc.text([p.property, prop?.address].filter(Boolean).join('  ·  '), M + 10, y + 32); }
     y += boxH + 8;
-    if (p.nextStep) { lines('Next step: ' + p.nextStep, 10.5, 'bold'); y += 2; }
+    if (p.owner) { lines('Project Owner: ' + p.owner, 10.5, 'bold'); y += 2; }
+    if (p.nextStep && !allUps.some(u => u.next)) { lines('Next steps: ' + p.nextStep, 10.5, 'bold'); y += 2; }
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
     lines(`Started ${fmtDate(p.created)}  ·  Last updated ${fmtDate(p.updated)}`, 9, 'normal', mute);
     y += 6;
@@ -503,6 +516,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
       doc.setFillColor(217, 72, 28); doc.circle(M + 4, y + 7, 2.5, 'F');
       lines(fmtTime(u.created), 9.5, 'bold', mute, 13, 14);
       if (u.text) lines(u.text, 10.5, 'normal', ink, 13.5, 14);
+      if (u.next) lines('Next steps: ' + u.next, 10.5, 'bold', ink, 13.5, 14);
       if (withPhotos && u.photos?.length) await grid(u.photos, 14);
       y += 10;
     }

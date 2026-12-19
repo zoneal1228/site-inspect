@@ -259,7 +259,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .pj .proj .prop{display:block;font-size:14px;color:var(--tint);font-weight:600;margin-top:2px}
 .pj .proj .last{margin-top:8px;font-size:15px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .pj .proj .next{margin-top:6px;font-size:14px}
-.pj .proj .next b,.pj .nextc b{font-size:inherit;font-weight:700;color:var(--accent)}
+.pj .upd .unext{margin-top:6px;font-size:15px}
+.pj .proj .next b,.pj .nextc b,.pj .upd .unext b{font-size:inherit;font-weight:700;color:var(--accent)}
 .pj .proj .meta{margin-top:10px;display:flex;gap:10px;align-items:center}
 .pj .proj .meta img{width:44px;height:34px;object-fit:cover;border-radius:8px;background:var(--fill)}
 .pj .badge{margin:1px 0 0;white-space:nowrap;flex:none}
@@ -333,7 +334,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 26</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 27</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -517,8 +518,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <button type="button" class="done" data-s="done">Complete</button>
     </div>
     <label class="chk"><input type="checkbox" id="pj-pPrio"> High priority</label>
-    <label for="pj-pNext">Next step</label>
-    <input id="pj-pNext" autocomplete="off" placeholder="What happens next, and who owns it">
+    <label for="pj-pOwner">Project Owner</label>
+    <input id="pj-pOwner" autocomplete="off" autocapitalize="words" placeholder="Who is responsible for this project">
     <label for="pj-pDesc">Details (optional)</label>
     <textarea id="pj-pDesc" placeholder="Scope, vendor, budget, contacts…" style="min-height:90px"></textarea>
     <label>Baseline photos (optional)</label>
@@ -546,8 +547,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <input id="pj-camIn" type="file" accept="image/*" capture="environment" class="hidden">
     <input id="pj-libIn" type="file" accept="image/*" multiple class="hidden">
     <div class="strip" id="pj-uStrip"></div>
-    <label for="pj-uNext">Next step (updates the project)</label>
-    <input id="pj-uNext" autocomplete="off">
+    <label for="pj-uNext">Next steps (optional)</label>
+    <textarea id="pj-uNext" placeholder="What happens next? Leave blank if nothing new." style="min-height:70px"></textarea>
     <div class="row foot"><button type="button" id="pj-updCancel">Cancel</button><button class="primary" value="save" id="pj-updSave">Save</button></div>
   </form>
 </dialog>
