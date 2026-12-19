@@ -260,7 +260,7 @@ async function renderDetail() {
     <div class="actions"><button id="pj-dEdit">${ic('pencil')}Edit</button><button id="pj-dPdf">${ic('share')}Share PDF</button></div>
     <div class="meta" style="margin-top:10px">Started ${fmtDate(p.created)} · Updated ${ago(p.updated)}</div>`;
   $('dEdit').onclick = () => openProjDlg(cur);
-  if ($('basePics')) $('basePics').onclick = e => { if (e.target.matches('img')) openViewer(cur.photos, +e.target.dataset.i, 'base'); };
+  if ($('basePics')) $('basePics').onclick = e => { if (e.target.matches('img')) openViewer(cur.photos, +e.target.dataset.i); };
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
   // Every file on the project, from setup and from each update, newest first.
   const allFiles = [...(p.files || []).map(f => ({f, from: 'Project', at: f.added || p.created})),
@@ -290,16 +290,15 @@ async function renderDetail() {
       ${u.next ? `<div class="unext"><b>Next steps:</b> ${esc(u.next)}</div>` : ''}
       ${u.photos?.length ? `<div class="pics">${u.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Photo ${i + 1}">`).join('')}</div>` : ''}
       ${u.files?.length ? `<div class="flist">${u.files.map((f, i) => fileRow(f, i)).join('')}</div>` : ''}
-      <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button>${u.photos?.length ? `<button data-act="ai">${ic('spark')}Ask Claude</button>` : ''}<button data-act="del">${ic('trash')}Delete</button></div>
+      <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
     </div>`).join('') : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No updates yet</p><p>Tap <b>Add update</b> to log progress or add photos.</p></div>`;
   $('updates').onclick = async e => {
     const card = e.target.closest('.upd'); if (!card) return;
     const u = ups.find(x => x.id === card.dataset.id);
-    if (e.target.matches('img')) return openViewer(u.photos, +e.target.dataset.i, u);
+    if (e.target.matches('img')) return openViewer(u.photos, +e.target.dataset.i);
     const fr = e.target.closest('.frow'); if (fr) return openFile(u.files[+fr.dataset.i]);
     const act = e.target.closest('button')?.dataset.act;
     if (act === 'edit') openUpdDlg(u);
-    if (act === 'ai') askClaudeProj(u.photos[0], u);
     if (act === 'del' && await ask('Delete this update and its photos?', 'Delete')) {
       await del('updates', u.id); renderDetail();
       toast('Update deleted', 6000, {label: 'Undo', run: async () => { await put('updates', u); renderDetail(); }});
@@ -441,32 +440,7 @@ $('fab').onclick = () => $('detail').classList.contains('hidden') ? openProjDlg(
 
 /* ---------- photo viewer ---------- */
 let vList = [], vi = 0;
-// from: the update the photos belong to, 'base' for baseline photos, or nothing (an attached image file).
-let vFrom = null;
-function openViewer(list, i, from) { vList = list; vi = i; vFrom = from || null; $('viewAi').classList.toggle('hidden', !vFrom); drawViewer(); $('viewDlg').showModal(); }
-$('viewAi').onclick = () => { const b = vList[vi], from = vFrom; $('viewDlg').close(); askClaudeProj(b, from === 'base' ? null : from); };
-
-/* ---------- Ask Claude about a project photo (ai.js) ---------- */
-async function askClaudeProj(blob, u) {
-  const p = cur, prop = propOf(p.property), ups = (await updatesOf(p.id)).slice(0, 4);
-  const context = [
-    `Project: ${p.name} (${STATUS[p.status]}${p.priority ? ', high priority' : ''})`,
-    p.property && `Property: ${p.property}${prop ? ' (' + prop.address + ')' : ''}`,
-    where(p) && `Location: ${where(p)}`,
-    p.desc && `Project details: ${p.desc}`,
-    u ? `This photo is from the update on ${fmtDate(u.created)}: ${u.text || '(no note)'}` : 'This is a baseline photo taken when the project started.',
-    ups.length && 'Recent updates:\n' + ups.map(x => `- ${fmtDate(x.created)}: ${x.text || x.next || '(photos)'}`).join('\n'),
-  ].filter(Boolean).join('\n');
-  ClaudeReview.open({
-    blob, context, title: [p.name, p.property, where(p)].filter(Boolean).join(' · '),
-    save: {label: 'Save as project update', run: async text => {
-      await put('updates', {id: uid(), projectId: p.id, created: Date.now(), text: `Claude photo review:\n${text}`, photos: [], files: [], next: ''});
-      p.updated = Date.now(); await put('projects', p);
-      if (cur?.id === p.id) renderDetail();
-      toast('Saved as a project update');
-    }},
-  });
-}
+function openViewer(list, i) { vList = list; vi = i; drawViewer(); $('viewDlg').showModal(); }
 function drawViewer() {
   $('viewImg').src = urlFor(vList[vi]);
   $('viewN').textContent = vList.length > 1 ? `${vi + 1} of ${vList.length}` : '';
