@@ -1,4 +1,4 @@
-// Site Inspect home sync server: a small HTTP server for Windows PowerShell 5.1
+// McKinley Facilities home sync server: a small HTTP server for Windows PowerShell 5.1
 // (compiled at startup with Add-Type, so nothing needs installing).
 // It listens on 127.0.0.1 only; Tailscale Serve publishes it over HTTPS to your tailnet.
 using System;
@@ -167,7 +167,7 @@ public static class SiteServer
         if (r.Method == "GET" && (r.Path == "/" || r.Path == "/index.html"))
         {
             string f = Path.Combine(Web, "viewer.html");
-            Send(s, 200, "text/html; charset=utf-8", File.Exists(f) ? File.ReadAllBytes(f) : J("Site Inspect server is running."));
+            Send(s, 200, "text/html; charset=utf-8", File.Exists(f) ? File.ReadAllBytes(f) : J("McKinley Facilities server is running."));
             return;
         }
         if (!r.Path.StartsWith("/api/")) { Send(s, 404, "text/plain", J("Not found")); return; }

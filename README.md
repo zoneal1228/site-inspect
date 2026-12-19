@@ -1,4 +1,6 @@
-# Site Inspect
+# McKinley Facilities
+
+Formerly "Site Inspect". Inspections and projects for McKinley facilities teams.
 
 A simple iPhone web app for property inspections at McKinley multifamily communities.
 

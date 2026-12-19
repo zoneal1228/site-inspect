@@ -1,4 +1,4 @@
-// Site Inspect — photo + dictated notes for property inspections, with GPS street addresses.
+// McKinley Facilities — photo + dictated notes for property inspections, with GPS street addresses.
 // All data lives in this device's IndexedDB. No server of our own.
 'use strict';
 {
@@ -925,8 +925,8 @@ $('bkSave').addEventListener('click', async () => {
     }
     if (window.pjBackup) Object.assign(out, await window.pjBackup.dump());
     const np = out.projects?.length || 0;
-    const file = new File([JSON.stringify(out)], `SiteInspect_backup_${localDay()}.json`, {type: 'application/json'});
-    await shareFiles({title: 'Site Inspect backup', text: `Backup of ${insps.length} inspection${insps.length === 1 ? '' : 's'} (${items.length} issues) and ${np} project${np === 1 ? '' : 's'}`, files: [file]});
+    const file = new File([JSON.stringify(out)], `McKinley_Facilities_backup_${localDay()}.json`, {type: 'application/json'});
+    await shareFiles({title: 'McKinley Facilities backup', text: `Backup of ${insps.length} inspection${insps.length === 1 ? '' : 's'} (${items.length} issues) and ${np} project${np === 1 ? '' : 's'}`, files: [file]});
     // Count it as backed up once the share sheet was offered (we can't see where it was saved).
     try { localStorage.setItem('lastBackup', String(Date.now())); } catch {}
     showBackupInfo(insps.length);
@@ -937,8 +937,8 @@ $('bkLoad').addEventListener('click', () => { $('bkFile').value = ''; $('bkFile'
 $('bkFile').addEventListener('change', async e => {
   const f = e.target.files[0]; if (!f) return;
   let data;
-  try { data = JSON.parse(await f.text()); } catch { return toast('That file is not a Site Inspect backup', 4000); }
-  if (data?.app !== 'site-inspect' || !Array.isArray(data.inspections) || !Array.isArray(data.items)) return toast('That file is not a Site Inspect backup', 4000);
+  try { data = JSON.parse(await f.text()); } catch { return toast('That file is not a McKinley Facilities backup', 4000); }
+  if (data?.app !== 'site-inspect' || !Array.isArray(data.inspections) || !Array.isArray(data.items)) return toast('That file is not a McKinley Facilities backup', 4000);
   const have = new Set((await all('insp')).map(i => i.id)), haveItems = new Set((await all('items')).map(i => i.id));
   const newInsps = data.inspections.filter(i => !have.has(i.id));
   const newItems = data.items.filter(i => !haveItems.has(i.id));

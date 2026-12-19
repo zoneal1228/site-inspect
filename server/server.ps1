@@ -1,4 +1,4 @@
-# Site Inspect home sync server.
+# McKinley Facilities home sync server.
 # Lives in E:\SiteInspect\server; inspections and photos are saved in E:\SiteInspect\data.
 # Started at Windows sign-in by the "Site Inspect Server" scheduled task (see install.ps1).
 $ErrorActionPreference = 'Stop'

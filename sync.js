@@ -1,4 +1,4 @@
-// Home PC sync: copies inspections, projects and their photos to the Site Inspect
+// Home PC sync: copies inspections, projects and their photos to the McKinley Facilities
 // server on your home PC (over Tailscale). The iPhone stays the main copy; the PC
 // keeps a full copy, and anything deleted here is moved to a trash folder there.
 'use strict';
