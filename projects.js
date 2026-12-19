@@ -197,7 +197,6 @@ function openProjDlg(p) {
   $('pNext').value = p?.nextStep || ''; $('pDesc').value = p?.desc || '';
   $('pPrio').checked = !!p?.priority; segSet($('pStatus'), p?.status || 'active');
   $('projDlg').showModal();
-  if (!p) $('pName').focus();
 }
 $('projCancel').onclick = () => $('projDlg').close();
 $('projForm').addEventListener('submit', async e => {
