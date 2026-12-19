@@ -344,7 +344,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 28</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 29</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -507,6 +507,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="card summary" id="pj-summary"></div>
     <h3 class="sec-h" id="pj-filesH">Files</h3>
     <div class="card" id="pj-files"></div>
+    <div class="row addph" style="margin-top:10px"><button type="button" id="pj-dFile"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach files</button></div>
+    <input id="pj-dFileIn" type="file" multiple class="hidden">
     <h3 class="sec-h" id="pj-updH">Updates</h3>
     <div id="pj-updates"></div>
   </section>
@@ -581,6 +583,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <div class="list">
       <button id="pj-fOpen"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>Open</button>
       <button id="pj-fShare"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Share or save to Files</button>
+      <button id="pj-fRemove" class="danger hidden"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Remove file</button>
     </div>
     <button id="pj-fClose" class="close">Close</button>
   </div>

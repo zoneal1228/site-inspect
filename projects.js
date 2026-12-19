@@ -87,9 +87,11 @@ async function readFiles(list) {
 const fileRow = (f, i, sub, removable) => `<div class="frow" data-i="${i}" role="button" tabindex="0">
   <span class="fext">${esc(extOf(f.name))}</span><span class="fbody"><span class="fn">${esc(f.name)}</span><span class="fs">${esc(sub || fmtSize(f.size))}</span></span>
   ${removable ? `<button type="button" class="frm" data-rm="${i}" aria-label="Remove ${esc(f.name)}">✕</button>` : ''}</div>`;
-let openF = null;
-function openFile(f) {
-  openF = f;
+let openF = null, removeF = null;
+// onRemove: when given, the sheet also offers "Remove file".
+function openFile(f, onRemove) {
+  openF = f; removeF = onRemove || null;
+  $('fRemove').classList.toggle('hidden', !removeF);
   $('fileH').textContent = f.name;
   $('fileInfo').textContent = `${extOf(f.name)} · ${fmtSize(f.size)}${f.added ? ' · Added ' + fmtDate(f.added) : ''}`;
   $('fileDlg').showModal();
@@ -107,6 +109,10 @@ $('fShare').onclick = async () => {
   $('fileDlg').close();
 };
 $('fClose').onclick = () => $('fileDlg').close();
+$('fRemove').onclick = async () => {
+  const f = openF, run = removeF; $('fileDlg').close();
+  if (run && await ask(`Remove "${f.name}" from this project?`, 'Remove')) run(f);
+};
 // Tap a row (not its ✕) to open the file.
 function onFileRows(el, getList) {
   el.onclick = e => { if (e.target.closest('.frm')) return; const r = e.target.closest('.frow'); if (r) openFile(getList()[+r.dataset.i]); };
@@ -284,12 +290,25 @@ async function renderDetail() {
   if ($('basePics')) $('basePics').onclick = e => { if (e.target.matches('img')) openViewer(cur.photos, +e.target.dataset.i); };
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
   // Every file on the project, from setup and from each update, newest first.
-  const allFiles = [...(p.files || []).map(f => ({f, from: 'Project setup', at: f.added || p.created})),
+  const allFiles = [...(p.files || []).map(f => ({f, from: 'Project', at: f.added || p.created})),
     ...ups.flatMap(u => (u.files || []).map(f => ({f, from: 'Update ' + fmtDate(u.created), at: f.added || u.created})))].sort((a, b) => b.at - a.at);
   $('filesH').textContent = allFiles.length ? `Files (${allFiles.length})` : 'Files';
   $('files').innerHTML = allFiles.length ? `<div class="flist">${allFiles.map((x, i) => fileRow(x.f, i, `${fmtSize(x.f.size)} · ${x.from}`)).join('')}</div>`
-    : '<div class="none">No files yet. Attach files when you edit the project or add an update.</div>';
-  onFileRows($('files'), () => allFiles.map(x => x.f));
+    : '<div class="none">No files yet. Tap <b>Attach files</b> below to add plans, quotes or other documents.</div>';
+  $('files').onclick = e => {
+    const r = e.target.closest('.frow'); if (!r) return;
+    const x = allFiles[+r.dataset.i];
+    openFile(x.f, async f => {
+      // Take it off whichever record holds it (the project or one of its updates), with Undo.
+      const owner = (cur.files || []).includes(f) ? {store: 'projects', rec: cur} : {store: 'updates', rec: ups.find(u => (u.files || []).includes(f))};
+      if (!owner.rec) return;
+      const before = [...owner.rec.files];
+      owner.rec.files = before.filter(y => y !== f);
+      await put(owner.store, owner.rec); renderDetail();
+      toast('File removed', 6000, {label: 'Undo', run: async () => { owner.rec.files = before; await put(owner.store, owner.rec); renderDetail(); }});
+    });
+  };
+  $('files').onkeydown = e => { if (e.key === 'Enter') $('files').onclick(e); };
   $('updH').textContent = ups.length ? `Updates (${ups.length})` : 'Updates';
   $('updates').innerHTML = ups.length ? ups.map(u => `
     <div class="card upd" data-id="${u.id}">
@@ -313,6 +332,18 @@ async function renderDetail() {
     }
   };
 }
+// "Attach files" right on the project page: saved to the project itself.
+$('dFile').onclick = () => $('dFileIn').click();
+$('dFileIn').addEventListener('change', async e => {
+  const list = [...e.target.files]; e.target.value = '';
+  if (!list.length || !cur) return;
+  try {
+    const add = await readFiles(list); if (!add.length) return;
+    cur.files = [...(cur.files || []), ...add]; cur.updated = Date.now();
+    await put('projects', cur); renderDetail();
+    toast(add.length === 1 ? 'File attached' : `${add.length} files attached`);
+  } catch (err) { toast('Could not attach: ' + err.message, 4000); }
+});
 $('back').onclick = () => history.back();
 addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden')) { cur = null; show('home'); renderHome(); } });
 
