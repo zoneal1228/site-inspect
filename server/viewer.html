@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site Inspect — Home PC</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f2f2f7,#000);--panel:light-dark(#fff,#1c1c1e);--ink:light-dark(#111418,#f2f2f5);--mute:light-dark(#6b7280,#98989f);--tint:light-dark(#2f4a66,#8fb0d2);--red:light-dark(#d70015,#ff453a);--blue:light-dark(#1f5fbf,#5aa0ff)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,"Segoe UI",Roboto,sans-serif}
+header{background:#2f4a66;color:#fff;padding:14px 20px;font-weight:600;font-size:18px}
+main{max-width:900px;margin:0 auto;padding:20px}
+h1{font-size:30px;margin:4px 0 16px;letter-spacing:-.02em}
+.card{background:var(--panel);border-radius:16px;padding:14px 16px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.05)}
+.insp{cursor:pointer;display:flex;justify-content:space-between;align-items:center}
+.ttl{color:var(--tint);font-weight:600}
+.mute{color:var(--mute);font-size:14px}
+.item{display:grid;grid-template-columns:160px 1fr;gap:14px}
+.item img{width:160px;height:160px;object-fit:cover;border-radius:12px;background:#ccc}
+.thumbs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.thumbs img{width:60px;height:60px;object-fit:cover;border-radius:8px}
+.badge{display:inline-block;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700;margin-right:6px}
+.life{background:color-mix(in srgb,var(--red) 14%,transparent);color:var(--red)}
+.vendor{background:color-mix(in srgb,var(--blue) 14%,transparent);color:var(--blue)}
+button,input{font:inherit;padding:10px 14px;border-radius:12px;border:1px solid #8884}
+button{background:#2f4a66;color:#fff;border:0;font-weight:600;cursor:pointer}
+a{color:var(--tint)}
+</style>
+</head>
+<body>
+<header>McKinley · Site Inspect — Home PC</header>
+<main id="m"></main>
+<script>
+const $m = document.getElementById('m');
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let key = localStorage.getItem('key') || '';
+const api = p => fetch('/api/' + p, {headers: {'X-Key': key}}).then(r => { if (r.status === 401) throw new Error('key'); if (!r.ok) throw new Error(r.status); return r.json(); });
+const fmt = t => new Date(t).toLocaleString([], {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'});
+function askKey(msg) {
+  $m.innerHTML = `<h1>Enter sync key</h1><p class="mute">${msg || 'The key is in E:\\SiteInspect\\server\\config.json.'}</p><form id="f"><input id="k" placeholder="XXXX-XXXX-XXXX-XXXX" autofocus> <button>Open</button></form>`;
+  document.getElementById('f').onsubmit = e => { e.preventDefault(); key = document.getElementById('k').value.trim().toUpperCase(); localStorage.setItem('key', key); load(); };
+}
+let man;
+async function load() {
+  if (!key) return askKey();
+  try { man = await api('manifest'); } catch (e) { return e.message === 'key' ? askKey('That key did not work.') : ($m.innerHTML = `<h1>Can't load</h1><p>${esc(e.message)}</p>`); }
+  const insps = (await Promise.all(Object.keys(man.insp).map(id => api('insp/' + id)))).sort((a, b) => b.created - a.created);
+  window.items = await Promise.all(Object.keys(man.items).map(id => api('item/' + id)));
+  $m.innerHTML = `<h1>Inspections</h1>` + (insps.length ? insps.map(i => `<div class="card insp" data-id="${esc(i.id)}"><div><b>${esc(i.name)}</b><div class="ttl">${esc(i.title)}</div><div class="mute">${esc(fmt(i.created))}${i.inspector ? ' · ' + esc(i.inspector) : ''}</div></div><b>${items.filter(x => x.inspId === i.id).length}</b></div>`).join('') : '<p class="mute">Nothing synced yet.</p>');
+  $m.querySelectorAll('.insp').forEach(el => el.onclick = () => show(insps.find(i => i.id === el.dataset.id)));
+}
+function show(i) {
+  const its = items.filter(x => x.inspId === i.id).sort((a, b) => a.created - b.created);
+  const ph = (id, n) => `/api/photo/${id}/${n}?key=${encodeURIComponent(key)}`;
+  $m.innerHTML = `<p><a href="#" id="b">‹ All inspections</a></p><h1>${esc(i.name)}</h1><p class="ttl">${esc(i.title)}</p>` + its.map((it, n) => `<div class="card item">
+    <a href="${ph(it.id, 0)}" target="_blank"><img src="${ph(it.id, 0)}" alt=""></a>
+    <div><b>${esc(it.address || 'No address')}</b><div class="mute">#${n + 1} · ${esc(fmt(it.created))}${it.site ? ' · ' + esc(it.site) : ''}${it.unit ? ' · ' + esc(it.unit) : ''}</div>
+    <div style="margin:6px 0">${(it.flags || []).map(f => `<span class="badge ${f}">${f === 'life' ? 'Life Safety' : 'Vendor Needed'}</span>`).join('')}</div>
+    <div>${esc(it.note)}</div>
+    ${it.photoCount > 1 ? `<div class="thumbs">${Array.from({length: it.photoCount - 1}, (_, k) => `<a href="${ph(it.id, k + 1)}" target="_blank"><img src="${ph(it.id, k + 1)}" alt=""></a>`).join('')}</div>` : ''}</div></div>`).join('');
+  document.getElementById('b').onclick = e => { e.preventDefault(); load(); };
+}
+load();
+</script>
+</body>
+</html>
