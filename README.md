@@ -35,3 +35,5 @@ The **Inspections | Projects** switch at the top of the home screen opens a runn
 - **PDF** exports open, active or all projects, with updates from the last 7–90 days or all, with or without photos, and opens the share sheet. Each project's ••• menu can also share a PDF of just that project.
 
 Projects are stored on the phone, separately from inspections, and the Backup card on the Inspections side saves and restores both in one file. `projects.js` holds this part of the app.
+
+Fonts: Barlow (fonts/), SIL Open Font License 1.1 — see fonts/OFL.txt.

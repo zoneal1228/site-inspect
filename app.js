@@ -125,7 +125,7 @@ async function stamped(it, insp, blob = it.photo, part = '') {
   const lh = Math.round(fs * 1.3), band = pad * 2 + lh * (head.length + noteLines.length + (fl.length ? 1 : 0) + (logoImg.naturalWidth ? 1 : 0));
   c.width = W; c.height = bmp.height + band;
   x.drawImage(bmp, 0, 0);
-  x.fillStyle = '#2f4a66'; x.fillRect(0, bmp.height, W, band);
+  x.fillStyle = '#4e6f92'; x.fillRect(0, bmp.height, W, band);
   x.fillStyle = '#fff'; x.textBaseline = 'top';
   let y = bmp.height + pad;
   if (fl.length) {
@@ -806,10 +806,10 @@ async function buildPdf(insp, items, filterLabel) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); mute();
   doc.text('Property inspection report', W - M, y + 14, {align: 'right'});
   y += 44;
-  doc.setDrawColor(47, 74, 102); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 26;
+  doc.setDrawColor(78, 111, 146); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 26;
   doc.setFont('helvetica', 'bold'); doc.setFontSize(20); ink();
   for (const l of doc.splitTextToSize(insp.name + (filterLabel ? ` (${filterLabel} only)` : ''), CW)) { doc.text(l, M, y); y += 24; }
-  if (insp.title) { doc.setFontSize(14); doc.setTextColor(47, 74, 102); for (const l of doc.splitTextToSize(insp.title, CW)) { doc.text(l, M, y - 2); y += 18; } y += 2; }
+  if (insp.title) { doc.setFontSize(14); doc.setTextColor(78, 111, 146); for (const l of doc.splitTextToSize(insp.title, CW)) { doc.text(l, M, y - 2); y += 18; } y += 2; }
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); mute();
   doc.text([fmtDate(insp.created), insp.inspector && 'Inspector: ' + insp.inspector, `${ordered.length} issue${ordered.length === 1 ? '' : 's'}`, multi && `${groups.size} sites`].filter(Boolean).join('   ·   '), M, y);
   y += 20;

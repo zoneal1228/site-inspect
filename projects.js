@@ -353,7 +353,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(9); mute();
   doc.text('Project status report', W - M, y + 14, {align: 'right'});
   y += 44;
-  doc.setDrawColor(47, 74, 102); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 14;
+  doc.setDrawColor(78, 111, 146); doc.setLineWidth(1.5); doc.line(M, y, W - M, y); y += 14;
   lines(title, 20, 'bold');
   y += 2;
   const counts = Object.keys(ORDER).map(s => [s, sorted.filter(p => p.status === s).length]).filter(([, n]) => n);
