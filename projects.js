@@ -41,8 +41,15 @@ async function tx(store, mode, fn) {
     t.onabort = () => rej(t.error);
   });
 }
-const put = (store, v) => tx(store, 'readwrite', s => s.put(v));
-const del = (store, k) => tx(store, 'readwrite', s => s.delete(k));
+// Saves and deletes are also sent to the home PC (sync.js). keep = store as-is, no sync bump.
+const SYNCED = ['projects', 'updates'];
+const put = (store, v, keep) => {
+  const tracked = !keep && SYNCED.includes(store);
+  if (tracked) { v._v = Date.now(); window.SiteSync?.unqueue(v.id); }
+  return tx(store, 'readwrite', s => s.put(v)).then(r => { if (tracked) window.SiteSync?.dirty(); return r; });
+};
+const del = (store, k) => tx(store, 'readwrite', s => s.delete(k)).then(r => { if (SYNCED.includes(store)) window.SiteSync?.queueDelete(store, k); return r; });
+window.SyncStores = Object.assign(window.SyncStores || {}, Object.fromEntries(SYNCED.map(n => [n, {all: () => all(n), put: v => put(n, v, true)}])));
 const get = (store, k) => tx(store, 'readonly', s => s.get(k));
 const all = store => tx(store, 'readonly', s => s.getAll());
 const updatesOf = id => tx('updates', 'readonly', s => s.index('proj').getAll(id)).then(l => l.sort((a, b) => b.created - a.created));

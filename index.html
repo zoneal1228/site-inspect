@@ -99,6 +99,10 @@ label{display:block;font-size:13px;font-weight:600;letter-spacing:.04em;text-tra
 .backup{margin-top:24px;padding:16px}
 .backup-h{display:flex;align-items:center;gap:10px;font-weight:600;font-size:17px}
 .backup-h .ic{color:var(--tint)}
+.sdot{width:10px;height:10px;border-radius:50%;margin-left:auto;background:var(--mute);opacity:.5}
+.sdot.ok{background:var(--ok);opacity:1}.sdot.busy{background:var(--tint);opacity:1;animation:blink 1s infinite}
+.sdot.warn{background:var(--accent);opacity:1}.sdot.bad{background:var(--red);opacity:1}
+@keyframes blink{50%{opacity:.3}}
 .backup.due{box-shadow:0 0 0 2px var(--accent) inset,var(--shadow)}
 .backup.due .backup-h .ic{color:var(--accent)}
 
@@ -282,7 +286,7 @@ dialog::backdrop{background:rgba(0,0,0,.4);-webkit-backdrop-filter:blur(2px);bac
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.5-2h7L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol><symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.5-2h7L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol><symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
 <div id="inspApp">
 <header class="top">
   <div class="hl"><button id="back" class="ghost hidden" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg>Back</button></div>
@@ -295,6 +299,14 @@ dialog::backdrop{background:rgba(0,0,0,.4);-webkit-backdrop-filter:blur(2px);bac
     <div class="tabs" role="tablist" aria-label="Section"><button role="tab" data-app="insp">Inspections</button><button role="tab" data-app="proj">Projects</button></div>
     <div id="inspList"></div>
     <p class="hint noprint" id="storageHint">Swipe left on an inspection to share it as a PDF or delete it.</p>
+    <div class="card backup noprint" id="syncCard">
+      <div class="backup-h"><svg class="ic" aria-hidden="true"><use href="#i-sync"/></svg>Home PC sync<span class="sdot" id="syncDot"></span></div>
+      <p class="meta" id="syncInfo" style="margin:4px 0 10px">Not set up.</p>
+      <div class="row">
+        <button id="syncNow" class="primary hidden">Sync now</button>
+        <button id="syncSet">Set up</button>
+      </div>
+    </div>
     <div class="card backup noprint" id="backupCard">
       <div class="backup-h"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg>Backup</div>
       <p class="meta" id="backupInfo" style="margin:4px 0 10px">Inspections are stored only on this iPhone.</p>
@@ -416,6 +428,26 @@ dialog::backdrop{background:rgba(0,0,0,.4);-webkit-backdrop-filter:blur(2px);bac
 </dialog>
 
 <!-- Confirm -->
+<dialog id="syncDlg">
+  <form class="sheet" id="syncForm" method="dialog">
+    <h2>Home PC sync</h2>
+    <p class="hint" style="margin:0 4px">Keeps a copy of every inspection, project and photo on your home PC. Tailscale needs to be on for this iPhone to reach it.</p>
+    <label for="syncUrl">Server address</label>
+    <input id="syncUrl" placeholder="your-pc.your-tailnet.ts.net" autocapitalize="off" autocorrect="off" spellcheck="false" inputmode="url" required>
+    <label for="syncKey">Sync key</label>
+    <input id="syncKey" placeholder="XXXX-XXXX-XXXX-XXXX" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off" required>
+    <div class="hint" id="syncMsg"></div>
+    <div class="list hidden" id="syncMore">
+      <button type="button" id="syncRestore"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg>Restore from home PC</button>
+      <button type="button" id="syncOff" class="danger"><svg class="ic" aria-hidden="true"><use href="#i-x"/></svg>Turn off sync</button>
+    </div>
+    <div class="row foot">
+      <button type="button" id="syncCancel">Cancel</button>
+      <button class="primary" id="syncSave">Connect</button>
+    </div>
+  </form>
+</dialog>
+
 <dialog id="askDlg">
   <form class="sheet" method="dialog">
     <p id="askText" style="font-size:17px;font-weight:500;white-space:pre-line;margin:0 0 14px"></p>
@@ -551,5 +583,6 @@ dialog::backdrop{background:rgba(0,0,0,.4);-webkit-backdrop-filter:blur(2px);bac
 <script src="props.js"></script>
 <script src="app.js"></script>
 <script src="projects.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>

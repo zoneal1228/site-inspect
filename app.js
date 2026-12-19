@@ -33,8 +33,15 @@ async function tx(store, mode, fn) {
     t.onabort = () => rej(t.error);
   });
 }
-const put = (store, v) => tx(store, 'readwrite', s => s.put(v));
-const del = (store, k) => tx(store, 'readwrite', s => s.delete(k));
+// Saves and deletes are also sent to the home PC (sync.js). keep = store as-is, no sync bump.
+const SYNCED = ['insp', 'items'];
+const put = (store, v, keep) => {
+  const tracked = !keep && SYNCED.includes(store);
+  if (tracked) { v._v = Date.now(); window.SiteSync?.unqueue(v.id); }
+  return tx(store, 'readwrite', s => s.put(v)).then(r => { if (tracked) window.SiteSync?.dirty(); return r; });
+};
+const del = (store, k) => tx(store, 'readwrite', s => s.delete(k)).then(r => { if (SYNCED.includes(store)) window.SiteSync?.queueDelete(store, k); return r; });
+window.SyncStores = Object.assign(window.SyncStores || {}, Object.fromEntries(SYNCED.map(n => [n, {all: () => all(n), put: v => put(n, v, true)}])));
 const get = (store, k) => tx(store, 'readonly', s => s.get(k));
 const all = store => tx(store, 'readonly', s => s.getAll());
 const itemsOf = inspId => tx('items', 'readonly', s => s.index('insp').getAll(inspId));
@@ -902,7 +909,8 @@ async function showBackupInfo(count) {
   $('backupInfo').textContent = !count ? 'Inspections and projects are stored only on this iPhone. Restore a backup file here.'
     : last ? `Last backup: ${fmtTime(last)}${days >= 1 ? ` (${days} day${days === 1 ? '' : 's'} ago)` : ''}. Inspections and projects are stored only on this iPhone.`
     : 'Not backed up yet. Inspections and projects are stored only on this iPhone. Save a backup to iCloud Drive.';
-  $('backupCard').classList.toggle('due', !!count && (!last || days >= 7));
+  const synced = +localStorage.getItem('lastSync') || 0;  // a recent home-PC sync counts as a backup
+  $('backupCard').classList.toggle('due', !!count && (!last || days >= 7) && Date.now() - synced > 7 * 864e5);
   $('bkSave').disabled = !count;
 }
 
