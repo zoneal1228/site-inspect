@@ -151,6 +151,68 @@ $('v-form').addEventListener('submit', async e => {
   dispatchEvent(new CustomEvent('vendors-changed', {detail: v}));
 });
 
+/* ---------- Import vendors from Contacts ---------- */
+// Reads contact cards (.vcf), the format iPhone and Mac Contacts share and export.
+function parseVcf(text) {
+  const lines = text.replace(/\r\n|\r/g, '\n').replace(/\n[ \t]/g, '').split('\n');   // unfold long lines
+  const un = v => v.replace(/\\n/gi, '\n').replace(/\\([,;\\])/g, '$1').trim();
+  const out = []; let c = null;
+  for (const line of lines) {
+    const i = line.indexOf(':'); if (i < 0) continue;
+    const head = line.slice(0, i).toUpperCase(), val = line.slice(i + 1), key = head.split(';')[0].replace(/^ITEM\d+\./, '');
+    if (key === 'BEGIN') c = {tel: [], email: []};
+    else if (key === 'END' && c) { out.push(c); c = null; }
+    else if (!c) continue;
+    else if (key === 'FN') c.fn = un(val);
+    else if (key === 'N') { const [last, first] = val.split(';').map(un); c.n = [first, last].filter(Boolean).join(' '); }
+    else if (key === 'ORG') c.org = un(val.split(';')[0]);
+    else if (key === 'TEL') c.tel.push(un(val).replace(/^tel:/i, ''));
+    else if (key === 'EMAIL') c.email.push(un(val));
+    else if (key === 'NOTE') c.note = un(val);
+    else if (key === 'TITLE') c.title = un(val);
+  }
+  return out.map(c => {
+    const person = c.fn || c.n || '', company = c.org || '';
+    return {name: company || person, contact: company && person !== company ? person + (c.title ? ', ' + c.title : '') : '', phone: c.tel[0] || '', email: c.email[0] || '',
+      notes: [c.tel.length > 1 && 'Other phones: ' + c.tel.slice(1).join(', '), c.email.length > 1 && 'Other emails: ' + c.email.slice(1).join(', '), c.note].filter(Boolean).join('\n')};
+  }).filter(v => v.name);
+}
+const toast = (...a) => window.appToast ? window.appToast(...a) : alert(a[0]);
+const digits = p => String(p || '').replace(/\D/g, '').slice(-10);
+async function importVendors(found) {
+  if (!found.length) return toast('No contacts found in that file');
+  const have = await vendorsAll(), names = new Set(have.map(v => v.name.toLowerCase())), phones = new Set(have.map(v => digits(v.phone)).filter(Boolean));
+  const fresh = found.filter(v => !names.has(v.name.toLowerCase()) && !(digits(v.phone) && phones.has(digits(v.phone))));
+  $('v-impDlg').close();
+  if (!fresh.length) return toast(found.length === 1 ? `${found[0].name} is already in your vendors` : 'All of those are already in your vendors', 4000);
+  // Just one: open it so a trade can be picked before saving.
+  if (fresh.length === 1) { openVendorForm(null); for (const k of ['name', 'contact', 'phone', 'email', 'notes']) $('v-f' + k).value = fresh[0][k] || ''; $('v-ftrade').focus(); return; }
+  const added = [];
+  for (const v of fresh) { const rec = {id: uid(), created: Date.now(), trade: '', ...v}; await put('vendors', rec); added.push(rec); }
+  vbust(); renderVendors(); dispatchEvent(new CustomEvent('vendors-changed', {}));
+  const skipped = found.length - fresh.length;
+  toast(`Added ${added.length} vendors${skipped ? `, skipped ${skipped} you already had` : ''}`, 6000, {label: 'Undo', run: async () => { for (const v of added) await del('vendors', v.id); vbust(); renderVendors(); }});
+}
+const canPick = () => 'contacts' in navigator && 'select' in navigator.contacts;
+$('v-import').onclick = () => {
+  $('v-pick').classList.toggle('hidden', !canPick()); $('v-pickOff').classList.toggle('hidden', canPick());
+  $('v-impDlg').showModal();
+};
+$('v-impClose').onclick = () => $('v-impDlg').close();
+$('v-pick').onclick = async () => {
+  try {
+    const got = await navigator.contacts.select(['name', 'tel', 'email'], {multiple: true});
+    importVendors(got.map(c => ({name: (c.name || [])[0] || '', contact: '', phone: (c.tel || [])[0] || '', email: (c.email || [])[0] || '',
+      notes: (c.tel || []).length > 1 ? 'Other phones: ' + c.tel.slice(1).join(', ') : ''})).filter(v => v.name));
+  } catch (e) { if (e.name !== 'AbortError') toast('Could not open Contacts: ' + e.message, 4000); }
+};
+$('v-vcf').onclick = () => $('v-vcfIn').click();
+$('v-vcfIn').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  try { importVendors((await Promise.all(files.map(f => f.text()))).flatMap(parseVcf)); }
+  catch (err) { toast('Could not read that file: ' + err.message, 4000); }
+});
+
 /* ---------- Properties tab: one dashboard per community ---------- */
 const S = k => window.SyncStores[k]?.all() || [];
 async function gather() {

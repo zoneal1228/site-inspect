@@ -327,6 +327,9 @@ a.btn{text-decoration:none;font-weight:600}
 .vchip span{flex:1;min-width:0}
 .vchip a{flex:none;display:grid;place-items:center;width:36px;height:36px;border-radius:999px;background:var(--panel);color:var(--tint)}
 .vchip a .ic{width:18px;height:18px}
+.linkbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:-2px 0 12px;padding:11px;border:0;border-radius:12px;background:var(--panel);color:var(--tint);font:inherit;font-size:16px;font-weight:600}
+.mo .wide{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0}
+.mo .steps{background:var(--panel);border-radius:12px;padding:4px 14px;margin:12px 0;font-size:15px;line-height:1.45}
 .pcard{display:flex;align-items:center;gap:14px;width:100%;text-align:left;font-weight:400;color:var(--ink);justify-content:flex-start}
 .pcard img,.pcard .pimg{width:64px;height:64px;object-fit:cover;border-radius:12px;flex:none;background:var(--fill);display:grid;place-items:center;color:var(--tint)}
 .pcard .pb{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
@@ -460,7 +463,7 @@ a.btn{text-decoration:none;font-weight:600}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 42</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 43</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -896,6 +899,7 @@ a.btn{text-decoration:none;font-weight:600}
   <section id="v-home">
     <div class="tabs" role="tablist" aria-label="Section"><button role="tab" data-app="insp">Inspections</button><button role="tab" data-app="proj">Projects</button><button role="tab" data-app="prop">Properties</button><button role="tab" data-app="vend">Vendors</button></div>
     <input id="v-search" class="search" type="search" placeholder="Search vendors, trades, phone" aria-label="Search vendors">
+    <button id="v-import" class="linkbtn"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Import from Contacts</button>
     <div id="v-list"></div>
   </section>
 </main>
@@ -917,6 +921,21 @@ a.btn{text-decoration:none;font-weight:600}
   </div>
 </dialog>
 
+<dialog id="v-impDlg" class="mo">
+  <form class="sheet" method="dialog">
+    <h2>Import from Contacts</h2>
+    <button type="button" class="primary wide" id="v-pick"><svg class="ic" aria-hidden="true"><use href="#i-phone"/></svg>Choose from Contacts</button>
+    <p class="hint" id="v-pickOff">To choose straight from your contact list, turn on <b>Contact Picker API</b> in iPhone Settings → Apps → Safari → Advanced → Feature Flags, then close and reopen this app. Or use a contact card below.</p>
+    <button type="button" class="wide" id="v-vcf"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Import a contact card (.vcf)</button>
+    <input id="v-vcfIn" type="file" accept=".vcf,text/vcard,text/x-vcard" multiple class="hidden">
+    <div class="steps">
+      <p><b>On iPhone:</b> open the Contacts app, tap the contact, tap <b>Share Contact</b>, then <b>Save to Files</b>. Come back here, tap <b>Import a contact card</b> and pick it.</p>
+      <p><b>On Mac, many at once:</b> in Contacts, select the vendors (hold ⌘ to pick several), then <b>File → Export → Export vCard</b>. Import that one file here. Home PC sync then puts them on your iPhone too.</p>
+    </div>
+    <p class="hint">Contacts you already have (same name or phone) are skipped. After importing, set each vendor's trade with Edit.</p>
+    <div class="row foot"><button type="button" id="v-impClose">Close</button></div>
+  </form>
+</dialog>
 <dialog id="v-formDlg" class="mo">
   <form class="sheet" id="v-form" method="dialog">
     <h2 id="v-formH">New vendor</h2>

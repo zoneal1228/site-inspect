@@ -187,6 +187,7 @@ const coordText = it => it.lat != null ? `${it.lat.toFixed(5)}, ${it.lon.toFixed
 
 /* ---------- UI helpers ---------- */
 const ic = n => `<svg class="ic" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+window.appToast = (...a) => toast(...a);
 function toast(msg, ms = 2600, action) {
   document.querySelectorAll('.toast').forEach(x => x.remove());  // one message at a time
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = msg;
