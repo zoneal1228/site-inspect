@@ -91,10 +91,11 @@ for (const seg of document.querySelectorAll('.pj .seg')) seg.addEventListener('c
 
 /* ---------- state ---------- */
 let cur = null;               // open project
-let filter = 'open';          // open | active | hold | done | all
+let filter = 'open';          // open | active | hold | done | all | archived
 let query = '';
-const FILTERS = [['open', 'Open'], ['active', 'Active'], ['hold', 'On hold'], ['done', 'Done'], ['all', 'All']];
-const inFilter = (p, f) => f === 'all' || (f === 'open' ? p.status !== 'done' : p.status === f);
+const FILTERS = [['open', 'Open'], ['active', 'Active'], ['hold', 'On hold'], ['done', 'Done'], ['all', 'All'], ['archived', 'Archived']];
+// Archived projects are kept for reference but only show under Archived.
+const inFilter = (p, f) => f === 'archived' ? !!p.archived : !p.archived && (f === 'all' || (f === 'open' ? p.status !== 'done' : p.status === f));
 
 function show(view) {
   const home = view === 'home';
@@ -128,21 +129,85 @@ async function renderHome() {
     $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
     return;
   }
-  if (!list.length) { $('list').innerHTML = `<div class="empty">Nothing matches.</div>`; return; }
+  if (!list.length) { $('list').innerHTML = `<div class="empty">${filter === 'archived' && !q ? 'No archived projects. Swipe left on a project to archive it.' : 'Nothing matches.'}</div>`; return; }
   $('list').innerHTML = list.map(p => {
     const u = last.get(p.id), pic = u?.photos?.[0] || p.photos?.[0];
-    return `<button class="card proj" data-id="${p.id}">
-      <div class="t"><b>${esc(p.name)}</b>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span></div>
+    return `<div class="sw" data-id="${p.id}"><div class="sw-acts" aria-hidden="true"><button class="arch" data-sw="arch" tabindex="-1">${ic('archive')}${p.archived ? 'Unarchive' : 'Archive'}</button><button class="del" data-sw="del" tabindex="-1">${ic('trash')}Delete</button></div><button class="card proj" data-id="${p.id}">
+      <div class="t"><b>${esc(p.name)}</b>${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span></div>
       ${p.property ? `<span class="prop">${esc(p.property)}</span>` : ''}
       ${u?.text ? `<div class="last">${esc(u.text)}</div>` : ''}
       ${p.nextStep ? `<div class="next"><b>Next:</b> ${esc(p.nextStep)}</div>` : ''}
-      <div class="meta">${pic ? `<img src="${urlFor(pic)}" alt="">` : ''}<span>Updated ${ago(p.updated)}</span></div>
-    </button>`;
+      <div class="meta">${pic ? `<img src="${urlFor(pic)}" alt="">` : ''}<span>${p.archived ? `Archived ${ago(p.archived)}` : `Updated ${ago(p.updated)}`}</span></div>
+    </button></div>`;
   }).join('');
 }
 $('filters').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { filter = b.dataset.f; renderHome(); } });
 $('search').addEventListener('input', e => { query = e.target.value.trim(); renderHome(); });
-$('list').addEventListener('click', e => { const b = e.target.closest('.proj'); if (b) openProject(b.dataset.id); });
+$('list').addEventListener('click', async e => {
+  const act = e.target.closest('[data-sw]');
+  if (act) {
+    const p = await get('projects', act.closest('.sw').dataset.id);
+    closeSwipe();
+    if (!p) return;
+    if (act.dataset.sw === 'arch') return setArchived(p, !p.archived, renderHome);
+    if (await ask(`Delete "${p.name}" with all its updates and photos?`, 'Delete')) await deleteProject(p, renderHome);
+    return;
+  }
+  const b = e.target.closest('.proj'); if (!b || swipeJustEnded) return;
+  if (openSwipe) return closeSwipe();
+  openProject(b.dataset.id);
+});
+
+/* ---------- swipe left on a project: Archive / Delete ---------- */
+const SW_OPEN = 184;
+let openSwipe = null, swipeJustEnded = false, drag = null;
+function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; }
+function closeSwipe() { if (openSwipe) setSwipe(openSwipe, 0); openSwipe = null; }
+$('list').addEventListener('pointerdown', e => {
+  const sw = e.target.closest('.sw'); if (!sw || e.target.closest('.sw-acts')) return;
+  if (openSwipe && openSwipe !== sw) closeSwipe();
+  drag = {sw, x0: e.clientX, y0: e.clientY, base: openSwipe === sw ? -SW_OPEN : 0, dx: 0, on: false, id: e.pointerId};
+});
+$('list').addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.id) return;
+  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
+  if (!drag.on) {
+    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }
+    if (Math.abs(dx) < 8) return;
+    drag.on = true; drag.sw.classList.add('dragging');
+    try { drag.sw.setPointerCapture(e.pointerId); } catch {}
+  }
+  drag.dx = dx;
+  setSwipe(drag.sw, Math.max(-SW_OPEN - 30, Math.min(0, drag.base + dx)));
+});
+function endDrag() {
+  if (!drag) return;
+  const {sw, on, base, dx} = drag; drag = null;
+  if (!on) return;
+  sw.classList.remove('dragging');
+  const x = base + dx;
+  if (x < -SW_OPEN / 2.5) { setSwipe(sw, -SW_OPEN); openSwipe = sw; } else { setSwipe(sw, 0); if (openSwipe === sw) openSwipe = null; }
+  swipeJustEnded = true; setTimeout(() => { swipeJustEnded = false; }, 350);
+}
+$('list').addEventListener('pointerup', endDrag);
+$('list').addEventListener('pointercancel', endDrag);
+document.addEventListener('pointerdown', e => { if (openSwipe && !openSwipe.contains(e.target)) closeSwipe(); }, true);
+
+async function setArchived(p, on, then) {
+  if (on) p.archived = Date.now(); else delete p.archived;
+  await put('projects', p); then();
+  toast(on ? `Archived "${p.name}". Find it under Archived.` : `"${p.name}" is back in your list`, 6000, {label: 'Undo', run: async () => {
+    if (on) delete p.archived; else p.archived = Date.now();
+    await put('projects', p); then();
+  }});
+}
+async function deleteProject(p, then) {
+  const ups = await updatesOf(p.id);
+  for (const u of ups) await del('updates', u.id);
+  await del('projects', p.id);
+  then();
+  toast('Project deleted', 6000, {label: 'Undo', run: async () => { await put('projects', p); for (const u of ups) await put('updates', u); renderHome(); }});
+}
 
 /* ---------- project detail ---------- */
 async function openProject(id) {
@@ -156,7 +221,7 @@ async function renderDetail() {
   const p = cur, prop = propOf(p.property), ups = await updatesOf(p.id);
   $('title').textContent = p.name;
   $('summary').innerHTML = `
-    <div class="row1"><span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
+    <div class="row1">${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
       </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}</div>` : ''}
     <div class="nextc"><b>Next step:</b> ${p.nextStep ? esc(p.nextStep) : '<span style="color:var(--mute)">None set</span>'}</div>
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
@@ -262,7 +327,12 @@ $('updForm').addEventListener('submit', async e => {
 });
 
 /* ---------- menu ---------- */
-$('menuBtn').onclick = () => { $('mDone').querySelector('span').textContent = cur.status === 'done' ? 'Reopen project' : 'Mark done'; $('menuDlg').showModal(); };
+$('menuBtn').onclick = () => {
+  $('mDone').querySelector('span').textContent = cur.status === 'done' ? 'Reopen project' : 'Mark done';
+  $('mArch').querySelector('span').textContent = cur.archived ? 'Unarchive project' : 'Archive project';
+  $('menuDlg').showModal();
+};
+$('mArch').onclick = () => { $('menuDlg').close(); setArchived(cur, !cur.archived, renderDetail); };
 $('mClose').onclick = () => $('menuDlg').close();
 $('mEdit').onclick = () => { $('menuDlg').close(); openProjDlg(cur); };
 $('mPdf').onclick = () => { $('menuDlg').close(); exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name}); };
@@ -274,11 +344,8 @@ $('mDone').onclick = async () => {
 $('mDel').onclick = async () => {
   $('menuDlg').close();
   if (!await ask(`Delete "${cur.name}" with all its updates and photos?`, 'Delete')) return;
-  const p = cur, ups = await updatesOf(p.id);
-  for (const u of ups) await del('updates', u.id);
-  await del('projects', p.id);
-  history.back();
-  toast('Project deleted', 6000, {label: 'Undo', run: async () => { await put('projects', p); for (const u of ups) await put('updates', u); renderHome(); }});
+  const p = cur;
+  await deleteProject(p, () => history.back());
 };
 
 $('fab').onclick = () => $('detail').classList.contains('hidden') ? openProjDlg(null) : openUpdDlg(null);

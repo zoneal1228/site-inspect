@@ -265,6 +265,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .pj .badge.active{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}
 .pj .badge.hold{background:color-mix(in srgb,var(--hold) 15%,transparent);color:var(--hold)}
 .pj .badge.done{background:var(--fill);color:var(--mute)}
+.pj .badge.arch{background:var(--fill);color:var(--mute)}
+.sw-acts .arch{background:#5c6369}
 .pj .badge.prio{background:color-mix(in srgb,var(--red) 13%,transparent);color:var(--red)}
 .pj .summary .row1{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .pj .summary .prop{color:var(--mute);font-size:14px;margin-top:8px}
@@ -486,6 +488,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <input id="pj-search" class="search" type="search" placeholder="Search projects, properties, notes" aria-label="Search projects">
     <div class="filters" id="pj-filters" role="group" aria-label="Show"></div>
     <div id="pj-list"></div>
+    <p class="hint">Swipe left on a project to archive or delete it. Archived projects are kept under Archived.</p>
   </section>
   <section id="pj-detail" class="hidden">
     <div class="card summary" id="pj-summary"></div>
@@ -555,6 +558,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       <button id="pj-mEdit"><svg class="ic" aria-hidden="true"><use href="#i-pencil"/></svg>Edit project</button>
       <button id="pj-mPdf"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>Share PDF of this project</button>
       <button id="pj-mDone"><svg class="ic" aria-hidden="true"><use href="#i-check"/></svg><span>Mark done</span></button>
+      <button id="pj-mArch"><svg class="ic" aria-hidden="true"><use href="#i-archive"/></svg><span>Archive project</span></button>
     </div>
     <div class="list">
       <button id="pj-mDel" class="danger"><svg class="ic" aria-hidden="true"><use href="#i-trash"/></svg>Delete project</button>
