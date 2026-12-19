@@ -548,12 +548,11 @@ $('inspList').addEventListener('click', async e => {
     closeSwipe();
     if (!insp) return;
     if (act.dataset.sw === 'pdf') return sharePdf(insp, await itemsOf(id));
-    if (await ask(`Delete "${insp.name}" and all its photos?`, {ok: 'Delete'})) { await deleteInspections([insp]); renderHome(); }
+    await deleteInspections([insp]); renderHome();   // Undo is offered in the message at the bottom
     return;
   }
   const b = e.target.closest('.insp'); if (!b) return;
-  if (swipeJustEnded) return;
-  if (openSwipe) return closeSwipe();
+  if (swipes.swallow()) return;
   if (!selecting) return openInsp(b.dataset.id);
   const id = b.dataset.id;
   selected.has(id) ? selected.delete(id) : selected.add(id);
@@ -561,40 +560,9 @@ $('inspList').addEventListener('click', async e => {
 });
 $('combineBtn').addEventListener('click', () => { selecting = !selecting; selected.clear(); renderHome(); });
 
-/* ---------- swipe left on an inspection: Share PDF / Delete ---------- */
-const SW_OPEN = 184;
-let openSwipe = null, swipeJustEnded = false, drag = null;
-function setSwipe(sw, x) { sw.querySelector('.card').style.transform = x ? `translateX(${x}px)` : ''; sw.classList.toggle('open', !!x); }
-function closeSwipe() { if (openSwipe) setSwipe(openSwipe, 0); openSwipe = null; }
-$('inspList').addEventListener('pointerdown', e => {
-  const sw = e.target.closest('.sw'); if (!sw || selecting || e.target.closest('.sw-acts')) return;
-  if (openSwipe && openSwipe !== sw) closeSwipe();
-  drag = {sw, x0: e.clientX, y0: e.clientY, base: openSwipe === sw ? -SW_OPEN : 0, dx: 0, on: false, id: e.pointerId};
-});
-$('inspList').addEventListener('pointermove', e => {
-  if (!drag || e.pointerId !== drag.id) return;
-  const dx = e.clientX - drag.x0, dy = e.clientY - drag.y0;
-  if (!drag.on) {
-    if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { drag = null; return; }  // vertical scroll
-    if (Math.abs(dx) < 8) return;
-    drag.on = true; drag.sw.classList.add('dragging');
-    try { drag.sw.setPointerCapture(e.pointerId); } catch {}
-  }
-  drag.dx = dx;
-  setSwipe(drag.sw, Math.max(-SW_OPEN - 30, Math.min(0, drag.base + dx)));
-});
-function endDrag() {
-  if (!drag) return;
-  const {sw, on, base, dx} = drag; drag = null;
-  if (!on) return;
-  sw.classList.remove('dragging');
-  const x = base + dx;
-  if (x < -SW_OPEN / 2.5) { setSwipe(sw, -SW_OPEN); openSwipe = sw; } else { setSwipe(sw, 0); if (openSwipe === sw) openSwipe = null; }
-  swipeJustEnded = true; setTimeout(() => { swipeJustEnded = false; }, 350);
-}
-$('inspList').addEventListener('pointerup', endDrag);
-$('inspList').addEventListener('pointercancel', endDrag);
-document.addEventListener('pointerdown', e => { if (openSwipe && !openSwipe.contains(e.target)) closeSwipe(); }, true);
+/* ---------- swipe left on an inspection: Share PDF / Delete (see swipe.js) ---------- */
+const swipes = makeSwipeList($('inspList'), {enabled: () => !selecting});
+const closeSwipe = () => swipes.close();
 $('selComb').addEventListener('click', () => combine());
 $('selDel').addEventListener('click', async () => {
   const list = (await all('insp')).filter(i => selected.has(i.id));
