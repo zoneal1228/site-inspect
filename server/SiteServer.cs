@@ -183,7 +183,7 @@ public static class SiteServer
 
         if (what == "health" && r.Method == "GET")
         {
-            Send(s, 200, "application/json", J("{\"ok\":true,\"app\":\"site-inspect-server\",\"version\":1}"));
+            Send(s, 200, "application/json", J("{\"ok\":true,\"app\":\"site-inspect-server\",\"version\":2,\"files\":true}"));
             return;
         }
 
@@ -242,6 +242,16 @@ public static class SiteServer
                     if (File.Exists(trashed)) File.Delete(trashed);
                     if (kind == "items" || kind == "updates" || kind == "projects")
                     {
+                        // Drop attached files beyond the record's current count (none listed means none kept).
+                        Match fc = Regex.Match(txt, "\"fileCount\"\\s*:\\s*(\\d+)");
+                        int nf = fc.Success ? int.Parse(fc.Groups[1].Value) : 0;
+                        foreach (string fp in Directory.GetFiles(Dir("files"), p[1] + "-*"))
+                        {
+                            int idx;
+                            string tail = Path.GetFileName(fp).Substring(p[1].Length + 1);
+                            int cut = tail.IndexOf("__");
+                            if (cut > 0 && int.TryParse(tail.Substring(0, cut), out idx) && idx >= nf) File.Delete(fp);
+                        }
                         // Drop photos beyond the item's current count.
                         Match pc = Regex.Match(txt, "\"photoCount\"\\s*:\\s*(\\d+)");
                         if (pc.Success)
@@ -263,7 +273,10 @@ public static class SiteServer
                     // Deleted on the phone: kept in data\trash on the PC, never erased.
                     ToTrash(file, kind);
                     if (kind == "items" || kind == "updates" || kind == "projects")
+                    {
                         foreach (string ph in Directory.GetFiles(Dir("photos"), p[1] + "-*.jpg")) ToTrash(ph, "photos");
+                        foreach (string fp in Directory.GetFiles(Dir("files"), p[1] + "-*")) ToTrash(fp, "files");
+                    }
                     Send(s, 200, "application/json", J("{\"ok\":true}"));
                     return;
                 }
@@ -283,6 +296,35 @@ public static class SiteServer
             {
                 if (r.Body.Length < 4 || r.Body[0] != 0xFF || r.Body[1] != 0xD8) { Send(s, 400, "application/json", J("{\"error\":\"not a jpeg\"}")); return; }
                 lock (WriteLock) WriteAtomic(file, r.Body);
+                Send(s, 200, "application/json", J("{\"ok\":true}"));
+                return;
+            }
+        }
+
+        // Attached files (plans, quotes, PDFs…), saved under data\files as <id>-<n>__<original name>.
+        if (what == "file" && p.Length == 3 && IdRx.IsMatch(p[1]) && Regex.IsMatch(p[2], "^\\d{1,3}$"))
+        {
+            string prefix = p[1] + "-" + int.Parse(p[2]) + "__";
+            string[] found = Directory.GetFiles(Dir("files"), prefix + "*");
+            if (r.Method == "GET")
+            {
+                if (found.Length > 0) Send(s, 200, "application/octet-stream", File.ReadAllBytes(found[0]));
+                else Send(s, 404, "application/json", J("{\"error\":\"not found\"}"));
+                return;
+            }
+            if (r.Method == "PUT")
+            {
+                string name = "file";
+                foreach (string kv in r.Query.Split('&'))
+                    if (kv.StartsWith("name=")) name = Uri.UnescapeDataString(kv.Substring(5).Replace('+', ' '));
+                name = Regex.Replace(name, "[^A-Za-z0-9 ._()-]", "_").Trim(' ', '.');
+                if (name.Length == 0) name = "file";
+                if (name.Length > 100) name = name.Substring(name.Length - 100);
+                lock (WriteLock)
+                {
+                    foreach (string f in found) File.Delete(f);
+                    WriteAtomic(Path.Combine(Dir("files"), prefix + name), r.Body ?? new byte[0]);
+                }
                 Send(s, 200, "application/json", J("{\"ok\":true}"));
                 return;
             }

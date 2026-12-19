@@ -277,6 +277,16 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .pj .sec-h{font-family:var(--head);font-size:22px;font-weight:500;margin:26px 4px 10px}
 .pj .upd .when{font-size:13px;color:var(--mute);font-weight:600}
 .pj .upd .txt{margin-top:4px;white-space:pre-wrap}
+.pj .flist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.pj .flist:empty{display:none}
+.pj .frow{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 10px;border-radius:12px;background:var(--fill);color:var(--ink);text-align:left;font:inherit;font-weight:400;box-shadow:none}
+.pj .frow .fext{flex:none;width:40px;height:40px;border-radius:9px;display:grid;place-items:center;background:var(--primary);color:#fff;font-size:11px;font-weight:700;letter-spacing:.3px;overflow:hidden}
+.pj .frow .fbody{flex:1;min-width:0}
+.pj .frow .fn{display:block;font-weight:600;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj .frow .fs{display:block;font-size:13px;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pj .frow .frm{flex:none;min-height:36px;width:36px;padding:0;border-radius:999px;background:var(--panel);color:var(--mute)}
+.pj #pj-files .flist{margin-top:0}
+.pj #pj-files .none{color:var(--mute);font-size:15px}
 .pj .base-h{font-family:var(--head);font-weight:500;font-size:17px;margin-top:12px}
 .pj .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin-top:10px}
 .pj .pics img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px;display:block;cursor:zoom-in;background:var(--fill)}
@@ -304,7 +314,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.5-2h7L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol><symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chev-l" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol><symbol id="i-chev-r" viewBox="0 0 24 24"><path d="M9 18l6-6-6-6"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-camera" viewBox="0 0 24 24"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H7l1.5-2h7L17 6h1.5A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/><circle cx="12" cy="13" r="3.5"/></symbol><symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor"/></symbol><symbol id="i-share" viewBox="0 0 24 24"><path d="M12 3v12M8 7l4-4 4 4M5 12v7a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5M9 13h6M9 17h6"/></symbol><symbol id="i-print" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><rect x="7" y="14" width="10" height="7"/></symbol><symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol><symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol><symbol id="i-pencil" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4"/></symbol><symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-building" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 8h2M13 8h2M9 12h2M13 12h2M10 21v-4h4v4"/></symbol><symbol id="i-archive" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="5" rx="1.5"/><path d="M5 9v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V9M10 13h4"/></symbol><symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.9-3.9M4 4v4h4M4 13a8 8 0 0 0 14.9 3.9M20 20v-4h-4"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8.1 8.1a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4L15 7"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol></svg>
 <div id="inspApp">
 <header class="top">
   <div class="hl"><button id="back" class="ghost hidden" aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-chev-l"/></svg>Back</button></div>
@@ -334,7 +344,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 27</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 28</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -495,6 +505,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
   </section>
   <section id="pj-detail" class="hidden">
     <div class="card summary" id="pj-summary"></div>
+    <h3 class="sec-h" id="pj-filesH">Files</h3>
+    <div class="card" id="pj-files"></div>
     <h3 class="sec-h" id="pj-updH">Updates</h3>
     <div id="pj-updates"></div>
   </section>
@@ -531,6 +543,11 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <input id="pj-pCamIn" type="file" accept="image/*" capture="environment" class="hidden">
     <input id="pj-pLibIn" type="file" accept="image/*" multiple class="hidden">
     <div class="strip" id="pj-pStrip"></div>
+    <label>Files (optional)</label>
+    <div class="hint" style="margin:0 4px 8px">Plans, quotes, contracts, invoices: any file on your iPhone or in iCloud Drive.</div>
+    <div class="row addph"><button type="button" id="pj-pFile"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach files</button></div>
+    <input id="pj-pFileIn" type="file" multiple class="hidden">
+    <div class="flist" id="pj-pFiles"></div>
     <div class="row foot"><button type="button" id="pj-projCancel">Cancel</button><button class="primary" value="save">Save</button></div>
   </form>
 </dialog>
@@ -547,10 +564,26 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <input id="pj-camIn" type="file" accept="image/*" capture="environment" class="hidden">
     <input id="pj-libIn" type="file" accept="image/*" multiple class="hidden">
     <div class="strip" id="pj-uStrip"></div>
+    <div class="row addph" style="margin-top:10px"><button type="button" id="pj-uFile"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach files</button></div>
+    <input id="pj-uFileIn" type="file" multiple class="hidden">
+    <div class="flist" id="pj-uFiles"></div>
     <label for="pj-uNext">Next steps (optional)</label>
     <textarea id="pj-uNext" placeholder="What happens next? Leave blank if nothing new." style="min-height:70px"></textarea>
     <div class="row foot"><button type="button" id="pj-updCancel">Cancel</button><button class="primary" value="save" id="pj-updSave">Save</button></div>
   </form>
+</dialog>
+
+<!-- Open or share an attached file -->
+<dialog id="pj-fileDlg" class="pj">
+  <div class="sheet">
+    <h2 id="pj-fileH">File</h2>
+    <p class="meta" id="pj-fileInfo" style="margin:-4px 4px 12px"></p>
+    <div class="list">
+      <button id="pj-fOpen"><svg class="ic" aria-hidden="true"><use href="#i-doc"/></svg>Open</button>
+      <button id="pj-fShare"><svg class="ic" aria-hidden="true"><use href="#i-share"/></svg>Share or save to Files</button>
+    </div>
+    <button id="pj-fClose" class="close">Close</button>
+  </div>
 </dialog>
 
 <!-- Project menu -->

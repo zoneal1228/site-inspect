@@ -69,6 +69,50 @@ async function shrink(file, max = 1800) {
 const urlCache = new WeakMap();
 const urlFor = blob => { let u = urlCache.get(blob); if (!u) { u = URL.createObjectURL(blob); urlCache.set(blob, u); } return u; };
 
+/* ---------- attached files ---------- */
+// Any file type; kept on this iPhone (and synced to the home PC) exactly as chosen.
+const MAX_FILE = 40 * 1024 * 1024;
+const fmtSize = n => n < 1024 ? n + ' bytes' : n < 1048576 ? Math.round(n / 1024) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
+const extOf = n => (String(n).match(/\.([a-z0-9]{1,5})$/i)?.[1] || 'FILE').toUpperCase();
+async function readFiles(list) {
+  const out = [];
+  for (const f of list) {
+    if (f.size > MAX_FILE) { toast(`"${f.name}" is over 40 MB, too large to attach`, 4000); continue; }
+    const type = f.type || 'application/octet-stream';
+    out.push({name: f.name || 'File', type, size: f.size, added: Date.now(), blob: new Blob([await f.arrayBuffer()], {type})});
+  }
+  return out;
+}
+// One row per file. sub = small line under the name; removable rows get an ✕.
+const fileRow = (f, i, sub, removable) => `<div class="frow" data-i="${i}" role="button" tabindex="0">
+  <span class="fext">${esc(extOf(f.name))}</span><span class="fbody"><span class="fn">${esc(f.name)}</span><span class="fs">${esc(sub || fmtSize(f.size))}</span></span>
+  ${removable ? `<button type="button" class="frm" data-rm="${i}" aria-label="Remove ${esc(f.name)}">✕</button>` : ''}</div>`;
+let openF = null;
+function openFile(f) {
+  openF = f;
+  $('fileH').textContent = f.name;
+  $('fileInfo').textContent = `${extOf(f.name)} · ${fmtSize(f.size)}${f.added ? ' · Added ' + fmtDate(f.added) : ''}`;
+  $('fileDlg').showModal();
+}
+$('fOpen').onclick = () => {
+  const f = openF; $('fileDlg').close();
+  if (/^image\//.test(f.type)) return openViewer([f.blob], 0);
+  const a = document.createElement('a'); a.href = urlFor(f.blob); a.target = '_blank'; a.rel = 'noopener';
+  document.body.appendChild(a); a.click(); a.remove();
+};
+$('fShare').onclick = async () => {
+  const f = openF, file = new File([f.blob], f.name, {type: f.type});
+  if (navigator.canShare?.({files: [file]})) { try { await navigator.share({files: [file]}); } catch {} }
+  else { const a = document.createElement('a'); a.href = urlFor(f.blob); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); }
+  $('fileDlg').close();
+};
+$('fClose').onclick = () => $('fileDlg').close();
+// Tap a row (not its ✕) to open the file.
+function onFileRows(el, getList) {
+  el.onclick = e => { if (e.target.closest('.frm')) return; const r = e.target.closest('.frow'); if (r) openFile(getList()[+r.dataset.i]); };
+  el.onkeydown = e => { if (e.key === 'Enter') el.onclick(e); };
+}
+
 /* ---------- UI helpers ---------- */
 function toast(msg, ms = 2600, action) {
   document.querySelectorAll('.toast').forEach(t => t.remove());
@@ -129,7 +173,7 @@ async function renderHome() {
   $('filters').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l} <small>${counts[k]}</small></button>`).join('');
   const q = query.toLowerCase();
   const list = projects.filter(p => inFilter(p, filter))
-    .filter(p => !q || [p.name, p.property, p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text].join(' ').toLowerCase().includes(q))
+    .filter(p => !q || [p.name, p.property, p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
   if (!projects.length) {
     $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
@@ -239,6 +283,13 @@ async function renderDetail() {
   $('dEdit').onclick = () => openProjDlg(cur);
   if ($('basePics')) $('basePics').onclick = e => { if (e.target.matches('img')) openViewer(cur.photos, +e.target.dataset.i); };
   $('dPdf').onclick = () => exportPdf([cur], {sinceDays: 0, photos: true, title: cur.name});
+  // Every file on the project, from setup and from each update, newest first.
+  const allFiles = [...(p.files || []).map(f => ({f, from: 'Project setup', at: f.added || p.created})),
+    ...ups.flatMap(u => (u.files || []).map(f => ({f, from: 'Update ' + fmtDate(u.created), at: f.added || u.created})))].sort((a, b) => b.at - a.at);
+  $('filesH').textContent = allFiles.length ? `Files (${allFiles.length})` : 'Files';
+  $('files').innerHTML = allFiles.length ? `<div class="flist">${allFiles.map((x, i) => fileRow(x.f, i, `${fmtSize(x.f.size)} · ${x.from}`)).join('')}</div>`
+    : '<div class="none">No files yet. Attach files when you edit the project or add an update.</div>';
+  onFileRows($('files'), () => allFiles.map(x => x.f));
   $('updH').textContent = ups.length ? `Updates (${ups.length})` : 'Updates';
   $('updates').innerHTML = ups.length ? ups.map(u => `
     <div class="card upd" data-id="${u.id}">
@@ -246,12 +297,14 @@ async function renderDetail() {
       ${u.text ? `<div class="txt">${esc(u.text)}</div>` : ''}
       ${u.next ? `<div class="unext"><b>Next steps:</b> ${esc(u.next)}</div>` : ''}
       ${u.photos?.length ? `<div class="pics">${u.photos.map((b, i) => `<img src="${urlFor(b)}" data-i="${i}" alt="Photo ${i + 1}">`).join('')}</div>` : ''}
+      ${u.files?.length ? `<div class="flist">${u.files.map((f, i) => fileRow(f, i)).join('')}</div>` : ''}
       <div class="actions"><button data-act="edit">${ic('pencil')}Edit</button><button data-act="del">${ic('trash')}Delete</button></div>
     </div>`).join('') : `<div class="empty"><div class="eic">${ic('camera')}</div><p>No updates yet</p><p>Tap <b>Add update</b> to log progress or add photos.</p></div>`;
   $('updates').onclick = async e => {
     const card = e.target.closest('.upd'); if (!card) return;
     const u = ups.find(x => x.id === card.dataset.id);
     if (e.target.matches('img')) return openViewer(u.photos, +e.target.dataset.i);
+    const fr = e.target.closest('.frow'); if (fr) return openFile(u.files[+fr.dataset.i]);
     const act = e.target.closest('button')?.dataset.act;
     if (act === 'edit') openUpdDlg(u);
     if (act === 'del' && await ask('Delete this update and its photos?', 'Delete')) {
@@ -265,7 +318,17 @@ addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden
 
 /* ---------- project dialog ---------- */
 $('propList').innerHTML = PROPS.map(p => `<option value="${esc(p.name)}">${esc(p.address)}</option>`).join('');
-let editing = null, basePhotos = [];
+let editing = null, basePhotos = [], projFiles = [];
+function drawProjFiles() { $('pFiles').innerHTML = projFiles.map((f, i) => fileRow(f, i, '', true)).join(''); }
+$('pFiles').addEventListener('click', e => { const b = e.target.closest('.frm'); if (b) { projFiles.splice(+b.dataset.rm, 1); drawProjFiles(); } });
+onFileRows($('pFiles'), () => projFiles);
+$('pFile').onclick = () => $('pFileIn').click();
+$('pFileIn').addEventListener('change', async e => {
+  const list = [...e.target.files]; e.target.value = '';
+  const save = $('projForm').querySelector('button.primary'); save.disabled = true;
+  try { projFiles.push(...await readFiles(list)); } catch (err) { toast('Could not read a file: ' + err.message); }
+  save.disabled = false; drawProjFiles();
+});
 function drawBase() {
   $('pStrip').innerHTML = basePhotos.map((b, i) => `<div class="th"><img src="${urlFor(b)}" alt="Baseline photo ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
 }
@@ -281,6 +344,7 @@ for (const id of ['pCamIn', 'pLibIn']) $(id).addEventListener('change', async e 
 });
 function openProjDlg(p) {
   editing = p; basePhotos = [...(p?.photos || [])]; drawBase();
+  projFiles = [...(p?.files || [])]; drawProjFiles();
   $('projH').textContent = p ? 'Edit project' : 'New project';
   $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
   $('pOwner').value = p?.owner || ''; $('pDesc').value = p?.desc || '';
@@ -294,7 +358,7 @@ $('projForm').addEventListener('submit', async e => {
   const typed = $('pProp').value.trim();
   const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
     name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
-    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), desc: $('pDesc').value.trim(), photos: basePhotos, updated: Date.now(),
+    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), desc: $('pDesc').value.trim(), photos: basePhotos, files: projFiles, updated: Date.now(),
   });
   await put('projects', p);
   $('projDlg').close();
@@ -302,13 +366,23 @@ $('projForm').addEventListener('submit', async e => {
 });
 
 /* ---------- update dialog ---------- */
-let editUpd = null, photos = [];
+let editUpd = null, photos = [], updFiles = [];
+function drawUpdFiles() { $('uFiles').innerHTML = updFiles.map((f, i) => fileRow(f, i, '', true)).join(''); }
+$('uFiles').addEventListener('click', e => { const b = e.target.closest('.frm'); if (b) { updFiles.splice(+b.dataset.rm, 1); drawUpdFiles(); } });
+onFileRows($('uFiles'), () => updFiles);
+$('uFile').onclick = () => $('uFileIn').click();
+$('uFileIn').addEventListener('change', async e => {
+  const list = [...e.target.files]; e.target.value = '';
+  $('updSave').disabled = true;
+  try { updFiles.push(...await readFiles(list)); } catch (err) { toast('Could not read a file: ' + err.message); }
+  $('updSave').disabled = false; drawUpdFiles();
+});
 function drawStrip() {
   $('uStrip').innerHTML = photos.map((b, i) => `<div class="th"><img src="${urlFor(b)}" alt="Photo ${i + 1}"><button type="button" data-i="${i}" aria-label="Remove photo">✕</button></div>`).join('');
 }
 $('uStrip').onclick = e => { const b = e.target.closest('button'); if (b) { photos.splice(+b.dataset.i, 1); drawStrip(); } };
 function openUpdDlg(u) {
-  editUpd = u; photos = [...(u?.photos || [])];
+  editUpd = u; photos = [...(u?.photos || [])]; updFiles = [...(u?.files || [])]; drawUpdFiles();
   $('updH2').textContent = u ? 'Edit update' : 'Add update';
   $('uText').value = u?.text || ''; $('uNext').value = u?.next || '';
   drawStrip(); $('updDlg').showModal();
@@ -328,8 +402,8 @@ $('updForm').addEventListener('submit', async e => {
   e.preventDefault();
   const text = $('uText').value.trim();
   const next = $('uNext').value.trim();
-  if (!text && !photos.length && !next) return toast('Add a note, a photo or next steps');
-  const u = Object.assign(editUpd || {id: uid(), projectId: cur.id, created: Date.now()}, {text, photos, next});
+  if (!text && !photos.length && !next && !updFiles.length) return toast('Add a note, a photo, a file or next steps');
+  const u = Object.assign(editUpd || {id: uid(), projectId: cur.id, created: Date.now()}, {text, photos, next, files: updFiles});
   await put('updates', u);
   cur.updated = Date.now();
   await put('projects', cur);
@@ -507,6 +581,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     if (p.owner) { lines('Project Owner: ' + p.owner, 10.5, 'bold'); y += 2; }
     if (p.nextStep && !allUps.some(u => u.next)) { lines('Next steps: ' + p.nextStep, 10.5, 'bold'); y += 2; }
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
+    if (p.files?.length) { lines('Files: ' + p.files.map(f => f.name).join(', '), 10, 'normal', mute); y += 2; }
     lines(`Started ${fmtDate(p.created)}  ·  Last updated ${fmtDate(p.updated)}`, 9, 'normal', mute);
     y += 6;
     if (withPhotos && p.photos?.length) { lines('Baseline photos', 10.5, 'bold'); await grid(p.photos, 0); y += 10; }
@@ -517,6 +592,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
       lines(fmtTime(u.created), 9.5, 'bold', mute, 13, 14);
       if (u.text) lines(u.text, 10.5, 'normal', ink, 13.5, 14);
       if (u.next) lines('Next steps: ' + u.next, 10.5, 'bold', ink, 13.5, 14);
+      if (u.files?.length) lines('Files: ' + u.files.map(f => f.name).join(', '), 10, 'normal', mute, 13, 14);
       if (withPhotos && u.photos?.length) await grid(u.photos, 14);
       y += 10;
     }
@@ -564,9 +640,10 @@ window.pjBackup = {
   count: async () => (await all('projects')).length,
   async dump() {
     const updates = [];
-    for (const u of await all('updates')) updates.push({...u, photos: await Promise.all((u.photos || []).map(toUrl))});
+    const filesOut = l => Promise.all((l || []).map(async f => ({...f, blob: await toUrl(f.blob)})));
+    for (const u of await all('updates')) updates.push({...u, photos: await Promise.all((u.photos || []).map(toUrl)), files: await filesOut(u.files)});
     const projects = [];
-    for (const p of await all('projects')) projects.push({...p, photos: await Promise.all((p.photos || []).map(toUrl))});
+    for (const p of await all('projects')) projects.push({...p, photos: await Promise.all((p.photos || []).map(toUrl)), files: await filesOut(p.files)});
     return {projects, updates};
   },
   async newIn(data) {
@@ -574,8 +651,9 @@ window.pjBackup = {
     return {projects: (data?.projects || []).filter(p => !haveP.has(p.id)), updates: (data?.updates || []).filter(u => !haveU.has(u.id))};
   },
   async restore({projects, updates}) {
-    for (const p of projects) await put('projects', {...p, photos: await Promise.all((p.photos || []).map(async x => (await fetch(x)).blob()))});
-    for (const u of updates) await put('updates', {...u, photos: await Promise.all((u.photos || []).map(async x => (await fetch(x)).blob()))});
+    const filesIn = l => Promise.all((l || []).map(async f => ({...f, blob: new Blob([await (await fetch(f.blob)).blob()], {type: f.type || 'application/octet-stream'})})));
+    for (const p of projects) await put('projects', {...p, photos: await Promise.all((p.photos || []).map(async x => (await fetch(x)).blob())), files: await filesIn(p.files)});
+    for (const u of updates) await put('updates', {...u, photos: await Promise.all((u.photos || []).map(async x => (await fetch(x)).blob())), files: await filesIn(u.files)});
     renderHome();
   },
 };
