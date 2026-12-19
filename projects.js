@@ -154,6 +154,7 @@ function show(view) {
   $('back').classList.toggle('hidden', home);
   $('menuBtn').classList.toggle('hidden', home);
   $('pdfBtn').classList.toggle('hidden', !home);
+  $('sumBtn').classList.toggle('hidden', !home);
   $('logo').classList.toggle('hidden', !home);
   $('title').classList.toggle('hidden', home);
   $('title').textContent = home ? '' : cur.name;
@@ -449,6 +450,89 @@ $('viewDlg').addEventListener('touchstart', e => { sx = e.touches[0].clientX; },
 $('viewDlg').addEventListener('touchend', e => {
   if (sx == null || vList.length < 2) return; const dx = e.changedTouches[0].clientX - sx; sx = null;
   if (Math.abs(dx) > 50) (dx < 0 ? $('viewNext') : $('viewPrev')).click();
+});
+
+/* ---------- summary of open projects (to email) ---------- */
+// Built straight from each project's own notes: no AI, nothing leaves the phone until you send it.
+const STALE_DAYS = 14;
+const DAY = 864e5;
+// whole = keep every sentence (just cap the length); otherwise only the first sentence.
+const short = (t, max, whole) => { t = String(t || '').replace(/\s+/g, ' ').trim(); const m = !whole && t.match(/^(.+?[.!?])(\s|$)/); if (m && m[1].length >= 12) t = m[1]; return t.length > max ? t.slice(0, max - 1).replace(/[\s,;:]+\S*$/, '') + '…' : t; };
+const mdy = t => new Date(t).toLocaleDateString([], {month: 'short', day: 'numeric'});
+const daysAgo = t => Math.max(0, Math.floor((Date.now() - t) / DAY));
+// What one update says, in a few words.
+const gist = (u, max, whole) => u.text ? short(u.text, max, whole) : u.next ? 'Next steps set: ' + short(u.next, max - 16, whole)
+  : u.files?.length ? `Added ${u.files.length === 1 ? 'file ' + u.files[0].name : u.files.length + ' files'}` : u.photos?.length ? `${u.photos.length} photo${u.photos.length === 1 ? '' : 's'} added` : 'Update';
+async function buildSummary() {
+  const open = (await all('projects')).filter(p => !p.archived && (p.status === 'active' || p.status === 'hold'))
+    .sort((a, b) => (ORDER[a.status] - ORDER[b.status]) || (b.priority - a.priority) || (b.updated - a.updated));
+  const now = Date.now(), L = [], meta = [];
+  const act = open.filter(p => p.status === 'active').length, hold = open.length - act, prio = open.filter(p => p.priority).length;
+  L.push('McKinley Facilities: Open Projects Summary');
+  L.push(new Date().toLocaleDateString([], {weekday: 'long', month: 'long', day: 'numeric', year: 'numeric'}));
+  L.push('');
+  if (!open.length) { L.push('There are no active or on-hold projects right now.'); return {text: L.join('\n'), count: 0, meta: 'No open projects'}; }
+  const info = [];
+  for (const p of open) {
+    const ups = (await updatesOf(p.id)).sort((a, b) => a.created - b.created);   // oldest first
+    const last = ups[ups.length - 1], lastAt = last ? last.created : p.created;
+    const nextU = [...ups].reverse().find(u => u.next);
+    info.push({p, ups, last, lastAt, next: nextU?.next || p.nextStep || '', stale: daysAgo(lastAt) >= STALE_DAYS});
+  }
+  const stale = info.filter(x => x.stale);
+  L.push(`${open.length} open project${open.length === 1 ? '' : 's'}: ${act} active, ${hold} on hold` + (prio ? ` · ${prio} high priority` : ''));
+  if (stale.length) L.push(`Needs attention: ${stale.length} with no update in ${STALE_DAYS}+ days (${stale.map(x => x.p.name).join(', ')})`);
+  for (const [status, head] of [['active', 'ACTIVE'], ['hold', 'ON HOLD']]) {
+    const group = info.filter(x => x.p.status === status); if (!group.length) continue;
+    L.push('', `== ${head} (${group.length}) ==`);
+    group.forEach(({p, ups, last, lastAt, next, stale}, i) => {
+      L.push('', `${i + 1}. ${p.name}${p.priority ? ' [HIGH PRIORITY]' : ''}`);
+      const who = [p.property && 'Property: ' + p.property, p.owner && 'Owner: ' + p.owner].filter(Boolean);
+      if (who.length) L.push('   ' + who.join(' · '));
+      L.push(`   Opened ${mdy(p.created)} (${daysAgo(p.created)} days) · ${ups.length} update${ups.length === 1 ? '' : 's'} · last activity ${daysAgo(lastAt) === 0 ? 'today' : mdy(lastAt)}`);
+      L.push('   Status: ' + (last ? gist(last, 160, true) : p.desc ? short(p.desc, 160, true) : 'No updates yet.'));
+      if (next) L.push('   Next steps: ' + short(next, 160, true));
+      // Workflow so far: when it opened, then each update in order (older ones folded together when there are many).
+      if (ups.length) {
+        L.push('   Progress:', `     - ${mdy(p.created)}: Opened`);
+        const shown = ups.length > 5 ? ups.slice(-4) : ups;
+        if (ups.length > 5) L.push(`     - (${ups.length - 4} earlier updates)`);
+        for (const u of shown) L.push(`     - ${mdy(u.created)}: ${gist(u, 70)}`);
+      }
+      if (stale) L.push(`   ! No update in ${daysAgo(lastAt)} days`);
+    });
+  }
+  L.push('', '-- ', 'Sent from McKinley Facilities');
+  meta.push(`${open.length} open project${open.length === 1 ? '' : 's'}`, `${act} active`, `${hold} on hold`);
+  return {text: L.join('\n'), count: open.length, meta: meta.join(' · ')};
+}
+let summary = null;
+const sumSubject = () => 'Open projects summary: ' + new Date().toLocaleDateString([], {month: 'short', day: 'numeric', year: 'numeric'});
+$('sumBtn').onclick = async () => {
+  summary = await buildSummary();
+  $('sumText').textContent = summary.text;
+  $('sumMeta').textContent = summary.meta + ' · built from your notes';
+  try { $('sumTo').value = localStorage.getItem('sumTo') || ''; } catch {}
+  $('sumDlg').showModal();
+};
+$('sumClose').onclick = () => $('sumDlg').close();
+$('sumCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(summary.text); toast('Summary copied'); } catch { toast('Could not copy. Press and hold the text to select it.', 4000); }
+};
+$('sumShare').onclick = async () => {
+  if (!navigator.share) return $('sumCopy').click();
+  try { await navigator.share({title: sumSubject(), text: summary.text}); } catch {}
+};
+$('sumForm').addEventListener('submit', e => {
+  e.preventDefault();
+  const to = $('sumTo').value.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  if (!to.length || to.some(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x))) { toast('Enter a valid email address', 3500); $('sumTo').focus(); return; }
+  try { localStorage.setItem('sumTo', to.join(', ')); } catch {}
+  // Opens your Mail app with the address, subject and summary filled in, ready to send.
+  const a = document.createElement('a');
+  a.href = `mailto:${to.join(',')}?subject=${encodeURIComponent(sumSubject())}&body=${encodeURIComponent(summary.text.replace(/\n/g, '\r\n'))}`;
+  document.body.appendChild(a); a.click(); a.remove();
+  $('sumDlg').close();
 });
 
 /* ---------- PDF export ---------- */
