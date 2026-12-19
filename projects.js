@@ -119,8 +119,8 @@ function onFileRows(el, getList) {
   el.onkeydown = e => { if (e.key === 'Enter') el.onclick(e); };
 }
 
-// Work order numbers kept on a project (just text; nothing links to Yardi).
-const woList = p => String(p.wo || '').split(/[\s,;]+/).map(x => x.replace(/^#/, '')).filter(Boolean);
+// "Building 4 · Unit 204" (either part optional).
+const where = p => [p.bldg && 'Building ' + p.bldg, p.unit && 'Unit ' + p.unit].filter(Boolean).join(' · ');
 try { localStorage.removeItem('yardiUrl'); localStorage.removeItem('yardiMode'); } catch {}
 
 /* ---------- UI helpers ---------- */
@@ -184,7 +184,7 @@ async function renderHome() {
   $('filters').innerHTML = FILTERS.map(([k, l]) => `<button data-f="${k}" aria-pressed="${k === filter}">${l} <small>${counts[k]}</small></button>`).join('');
   const q = query.toLowerCase();
   const list = projects.filter(p => inFilter(p, filter))
-    .filter(p => !q || [p.name, p.property, p.unit, p.wo, p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
+    .filter(p => !q || [p.name, p.property, where(p), p.owner, nextOf(p, last.nexts), p.desc, last.get(p.id)?.text, ...(p.files || []).map(f => f.name)].join(' ').toLowerCase().includes(q))
     .sort((a, b) => (b.priority - a.priority) || ((a.status === 'done') - (b.status === 'done')) || (b.updated - a.updated));
   if (!projects.length) {
     $('list').innerHTML = `<div class="empty"><div class="eic">${ic('doc')}</div><p>No projects yet</p><p>Tap <b>New project</b> to start your list. Add updates and photos as things move, then pull it up on your next call.</p></div>`;
@@ -252,8 +252,7 @@ async function renderDetail() {
   $('title').textContent = p.name;
   $('summary').innerHTML = `
     <div class="row1">${p.archived ? '<span class="badge arch">ARCHIVED</span>' : ''}<span class="badge ${p.status}">${STATUS[p.status].toUpperCase()}</span>${p.priority ? '<span class="badge prio">PRIORITY</span>' : ''}
-      </div>${p.property ? `<div class="prop">${esc(p.property)}${prop ? ` · ${esc(prop.address)}` : ''}${p.unit ? ` · Unit ${esc(p.unit)}` : ''}</div>` : p.unit ? `<div class="prop">Unit ${esc(p.unit)}</div>` : ''}
-    ${woList(p).length ? `<div class="prop">Work order${woList(p).length === 1 ? '' : 's'} #${woList(p).map(esc).join(', #')}</div>` : ''}
+      </div>${p.property || where(p) ? `<div class="prop">${[p.property && esc(p.property) + (prop ? ` · ${esc(prop.address)}` : ''), esc(where(p))].filter(Boolean).join(' · ')}</div>` : ''}
     <div class="nextc"><b>Project Owner:</b> ${p.owner ? esc(p.owner) : '<span style="color:var(--mute)">Not set</span>'}</div>
     ${p.nextStep && !ups.some(u => u.next) ? `<div class="nextc"><b>Next steps:</b> ${esc(p.nextStep)}</div>` : ''}
     ${p.desc ? `<div class="desc">${esc(p.desc)}</div>` : ''}
@@ -352,7 +351,7 @@ function openProjDlg(p) {
   projFiles = [...(p?.files || [])]; drawProjFiles();
   $('projH').textContent = p ? 'Edit project' : 'New project';
   $('pName').value = p?.name || ''; $('pProp').value = p?.property || '';
-  $('pOwner').value = p?.owner || ''; $('pUnit').value = p?.unit || ''; $('pWo').value = p?.wo || ''; $('pDesc').value = p?.desc || '';
+  $('pOwner').value = p?.owner || ''; $('pBldg').value = p?.bldg || ''; $('pUnit').value = p?.unit || ''; $('pDesc').value = p?.desc || '';
   $('pPrio').checked = !!p?.priority; segSet($('pStatus'), p?.status || 'active');
   $('projDlg').showModal();
 }
@@ -363,7 +362,7 @@ $('projForm').addEventListener('submit', async e => {
   const typed = $('pProp').value.trim();
   const p = Object.assign(editing || {id: uid(), created: Date.now()}, {
     name, property: propOf(typed)?.name || typed, status: segValue($('pStatus')) || 'active',
-    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), unit: $('pUnit').value.trim(), wo: woList({wo: $('pWo').value}).join(', '), desc: $('pDesc').value.trim(), photos: basePhotos, files: projFiles, updated: Date.now(),
+    priority: $('pPrio').checked ? 1 : 0, owner: $('pOwner').value.trim(), bldg: $('pBldg').value.trim(), unit: $('pUnit').value.trim(), wo: undefined, desc: $('pDesc').value.trim(), photos: basePhotos, files: projFiles, updated: Date.now(),
   });
   await put('projects', p);
   $('projDlg').close();
@@ -492,7 +491,7 @@ async function buildSummary() {
     L.push('', `== ${head} (${group.length}) ==`);
     group.forEach(({p, ups, last, lastAt, next, stale}, i) => {
       L.push('', `${i + 1}. ${p.name}${p.priority ? ' [HIGH PRIORITY]' : ''}`);
-      const who = [p.property && 'Property: ' + p.property, p.unit && 'Unit ' + p.unit, p.owner && 'Owner: ' + p.owner, woList(p).length && 'WO #' + woList(p).join(', #')].filter(Boolean);
+      const who = [p.property && 'Property: ' + p.property, where(p), p.owner && 'Owner: ' + p.owner].filter(Boolean);
       if (who.length) L.push('   ' + who.join(' · '));
       L.push(`   Opened ${mdy(p.created)} (${daysAgo(p.created)} days) · ${ups.length} update${ups.length === 1 ? '' : 's'} · last activity ${daysAgo(lastAt) === 0 ? 'today' : mdy(lastAt)}`);
       L.push('   Status: ' + (last ? gist(last, 160, true) : p.desc ? short(p.desc, 160, true) : 'No updates yet.'));
@@ -667,7 +666,7 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     if (prop || p.property) { doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); mute(); doc.text([p.property, prop?.address].filter(Boolean).join('  ·  '), M + 10, y + 32); }
     y += boxH + 8;
     if (p.owner) { lines('Project Owner: ' + p.owner, 10.5, 'bold'); y += 2; }
-    if (p.unit || woList(p).length) { lines([p.unit && 'Unit ' + p.unit, woList(p).length && 'Work orders: #' + woList(p).join(', #')].filter(Boolean).join('   ·   '), 10, 'normal', mute); y += 2; }
+    if (where(p)) { lines(where(p), 10, 'normal', mute); y += 2; }
     if (p.nextStep && !allUps.some(u => u.next)) { lines('Next steps: ' + p.nextStep, 10.5, 'bold'); y += 2; }
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
     if (p.files?.length) { lines('Files: ' + p.files.map(f => f.name).join(', '), 10, 'normal', mute); y += 2; }

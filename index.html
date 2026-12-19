@@ -289,6 +289,8 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
 .pj .frow .frm{flex:none;min-height:36px;width:36px;padding:0;border-radius:999px;background:var(--panel);color:var(--mute)}
 .pj #pj-files .flist{margin-top:0}
 .pj #pj-files .none{color:var(--mute);font-size:15px}
+.pj .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pj .row2 input{width:100%;min-width:0}
 .pj .sumtxt{background:var(--panel);border-radius:12px;padding:12px 14px;font-size:14px;line-height:1.45;white-space:pre-wrap;max-height:46vh;overflow:auto;-webkit-user-select:text;user-select:text;box-shadow:inset 0 0 0 1px var(--line)}
 .pj .base-h{font-family:var(--head);font-weight:500;font-size:17px;margin-top:12px}
 .pj .pics{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin-top:10px}
@@ -347,7 +349,7 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 35</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 36</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -528,10 +530,10 @@ dialog::backdrop{background:rgba(0,0,0,.45)}
     <label for="pj-pProp">Property</label>
     <input id="pj-pProp" list="pj-propList" autocomplete="off" placeholder="McKinley community, or leave blank">
     <datalist id="pj-propList"></datalist>
-    <label for="pj-pUnit">Unit (optional)</label>
-    <input id="pj-pUnit" autocomplete="off" placeholder="e.g. 204, or Bldg 4 common area">
-    <label for="pj-pWo">Work order numbers (optional)</label>
-    <input id="pj-pWo" autocomplete="off" inputmode="text" placeholder="e.g. 18234, 18240">
+    <div class="row2">
+      <div><label for="pj-pBldg">Building (optional)</label><input id="pj-pBldg" autocomplete="off" placeholder="e.g. 4"></div>
+      <div><label for="pj-pUnit">Unit (optional)</label><input id="pj-pUnit" autocomplete="off" placeholder="e.g. 204"></div>
+    </div>
     <label>Status</label>
     <div class="seg" id="pj-pStatus">
       <button type="button" class="active" data-s="active">Active</button>
