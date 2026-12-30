@@ -290,7 +290,20 @@ async function openInsp(id, itemId) {
   } else scrollTo(0, 0);
 }
 // Used by search, the property dashboard and vendor pages.
-window.InspApp = {open: (id, itemId) => openInsp(id, itemId)};
+window.InspApp = {open: (id, itemId) => openInsp(id, itemId), save: async rec => { await put('insp', rec); if (cur?.id === rec.id) cur = rec; }};
+// Projects this inspection is linked to (see Links in more.js).
+async function renderLinks() {
+  if (!cur || !window.Links) return;
+  const list = await window.Links.projectsOf(cur);
+  $('links').innerHTML = `<div class="lkbox">${list.length ? `<div class="lkh">Linked projects</div>` : ''}${window.Links.chips(list, 'proj', list.length ? 'Change' : 'Link to project')}</div>`;
+}
+$('links').addEventListener('click', e => {
+  const p = e.target.closest('[data-lk-proj]');
+  if (p) { window.switchApp?.('proj'); return window.ProjApp?.open(p.dataset.lkProj); }
+  if (e.target.closest('[data-lk-add]')) window.Links.pickForInsp(cur);
+});
+$('mLink').addEventListener('click', () => { $('menuDlg').close(); window.Links.pickForInsp(cur); });
+addEventListener('links-changed', async () => { if (cur) { cur = await get('insp', cur.id) || cur; renderLinks(); } });
 
 // Items grouped by site, sites in the order they were first visited, items by time.
 function groupBySite(items) {
@@ -319,6 +332,7 @@ async function renderItems() {
   $('inspSub').innerHTML = `<b>${esc(cur.title || 'No title')}</b><span>${esc(fmtDate(cur.created))}${cur.inspector ? ' · ' + esc(cur.inspector) : ''}</span>`
     + (allItems.length ? `<div class="prog" role="progressbar" aria-valuemin="0" aria-valuemax="${allItems.length}" aria-valuenow="${counts.fixed}"><i style="width:${Math.round(counts.fixed / allItems.length * 100)}%"></i></div><span class="progt">${counts.fixed} of ${allItems.length} fixed</span>` : '');
   $('inspSub').querySelector('b').style.color = cur.title ? '' : 'var(--mute)';
+  renderLinks();
   $('rMeta').textContent = `${fmtDate(cur.created)}${cur.inspector ? ' · Inspector: ' + cur.inspector : ''}${groups.length > 1 ? ' · ' + groups.length + ' sites' : ''} · ${items.length} item${items.length === 1 ? '' : 's'}`
     + CATS.filter(f => counts[f.k]).map(f => ` · ${counts[f.k]} ${f.label}`).join('') + (counts.fixed ? ` · ${counts.fixed} fixed` : '');
   let n;
@@ -1073,6 +1087,8 @@ async function buildPdf(insp, items, filterLabel) {
   doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); mute();
   doc.text([fmtDate(insp.created), insp.inspector && 'Inspector: ' + insp.inspector, `${ordered.length} issue${ordered.length === 1 ? '' : 's'}`, multi && `${groups.size} sites`].filter(Boolean).join('   ·   '), M, y);
   y += 20;
+  const linked = window.Links ? await window.Links.projectsOf(insp) : [];
+  if (linked.length) { doc.setTextColor(78, 111, 146); for (const l of doc.splitTextToSize('Projects: ' + linked.map(p => p.name).join(', '), CW)) { doc.text(l, M, y - 4); y += 14; } y += 4; mute(); }
   let px = M;
   for (const c of [...CATS, ...STATUSF]) { const n = ordered.filter(it => inCat(it, c.k)).length; if (n && (c.k !== 'open' || ordered.some(it => it.fixed))) px = pill(`${c.label}: ${n}`, c.color, px, y + 2, 9); }
   y += 26;

@@ -156,6 +156,83 @@ $('v-form').addEventListener('submit', async e => {
   dispatchEvent(new CustomEvent('vendors-changed', {detail: v}));
 });
 
+/* ---------- Links between inspections and projects ----------
+   Stored on the inspection as projectIds: [...], so it syncs with the inspection. */
+const lkName = i => i.title ? `${i.name} · ${i.title}` : i.name;
+const LS = k => window.SyncStores[k];
+const Links = {
+  async projectsOf(insp) {
+    const ids = insp?.projectIds || []; if (!ids.length) return [];
+    const all = await LS('projects').all();
+    return ids.map(id => all.find(p => p.id === id)).filter(Boolean);
+  },
+  async inspsOf(projectId) {
+    return (await LS('insp').all()).filter(i => (i.projectIds || []).includes(projectId)).sort((a, b) => b.created - a.created);
+  },
+  // Little rounded buttons, plus one to add a link.
+  chips(list, kind, addLabel) {
+    return `<div class="lkchips">${list.map(x => kind === 'proj'
+      ? `<button type="button" class="lkchip" data-lk-proj="${esc(x.id)}">${ic('doc')}<span>${esc(x.name)}</span></button>`
+      : `<button type="button" class="lkchip" data-lk-insp="${esc(x.id)}">${ic('camera')}<span>${esc(lkName(x))}</span><small>${fmtDate(x.created)}</small></button>`).join('')}
+      <button type="button" class="lkchip lkadd" data-lk-add>${ic('link')}<span>${addLabel}</span></button></div>`;
+  },
+  // Pick projects for one inspection.
+  async pickForInsp(insp) {
+    const projects = (await LS('projects').all()).filter(p => !p.archived || (insp.projectIds || []).includes(p.id));
+    const site = String(insp.name || '').toLowerCase();
+    const rows = projects.map(p => ({id: p.id, on: (insp.projectIds || []).includes(p.id), t: p.name,
+      sub: [p.property, p.status === 'done' ? 'Complete' : p.status === 'hold' ? 'On hold' : 'Active', p.archived && 'Archived'].filter(Boolean).join(' · '),
+      near: (p.property || '').toLowerCase() === site, at: p.updated || p.created}));
+    const picked = await pickList('Link to projects', 'Search projects', rows, 'No projects yet. Add one in the Projects tab.');
+    if (!picked) return false;
+    insp.projectIds = picked; if (!picked.length) delete insp.projectIds;
+    await window.InspApp.save(insp);
+    dispatchEvent(new CustomEvent('links-changed'));
+    return true;
+  },
+  // Pick inspections for one project.
+  async pickForProject(p) {
+    const insps = await LS('insp').all(), prop = String(p.property || '').toLowerCase();
+    const rows = insps.map(i => ({id: i.id, on: (i.projectIds || []).includes(p.id), t: lkName(i), sub: fmtDate(i.created) + (i.inspector ? ' · ' + i.inspector : ''),
+      near: !!prop && String(i.name || '').toLowerCase() === prop, at: i.created}));
+    const picked = await pickList('Link inspections', 'Search inspections', rows, 'No inspections yet. Start one in the Inspections tab.');
+    if (!picked) return false;
+    for (const i of insps) {
+      const has = (i.projectIds || []).includes(p.id), want = picked.includes(i.id);
+      if (has === want) continue;
+      const fresh = await LS('insp').get(i.id); if (!fresh) continue;
+      fresh.projectIds = want ? [...(fresh.projectIds || []), p.id] : (fresh.projectIds || []).filter(x => x !== p.id);
+      if (!fresh.projectIds.length) delete fresh.projectIds;
+      await window.InspApp.save(fresh);
+    }
+    dispatchEvent(new CustomEvent('links-changed'));
+    return true;
+  },
+};
+window.Links = Links;
+// A searchable tick list. Same property first, then newest. Resolves to the ticked ids, or null if cancelled.
+let lkRows = [], lkDone = null;
+function pickList(title, ph, rows, empty) {
+  lkRows = rows.sort((a, b) => (b.on - a.on) || (b.near - a.near) || (b.at - a.at));
+  $('lk-h').textContent = title; $('lk-search').placeholder = ph; $('lk-search').value = '';
+  $('lk-list').dataset.empty = empty;
+  drawLk(); $('lk-dlg').showModal();
+  return new Promise(r => { lkDone = r; });
+}
+function drawLk() {
+  const q = $('lk-search').value.trim().toLowerCase();
+  const shown = lkRows.map((x, i) => [x, i]).filter(([x]) => !q || (x.t + ' ' + x.sub).toLowerCase().includes(q));
+  $('lk-list').innerHTML = !lkRows.length ? `<p class="hint" style="padding:12px 14px;margin:0">${esc($('lk-list').dataset.empty)}</p>`
+    : shown.length ? shown.map(([x, i]) => `<label><input type="checkbox" data-i="${i}"${x.on ? ' checked' : ''}><span><b>${esc(x.t)}</b><small>${esc(x.sub)}${x.near ? ' · Same property' : ''}</small></span></label>`).join('')
+    : '<p class="hint" style="padding:12px 14px;margin:0">Nothing matches.</p>';
+}
+$('lk-search').addEventListener('input', drawLk);
+$('lk-list').addEventListener('change', e => { const i = e.target.dataset.i; if (i != null) lkRows[+i].on = e.target.checked; });
+const lkFinish = v => { const d = lkDone; lkDone = null; if ($('lk-dlg').open) $('lk-dlg').close(); d?.(v); };
+$('lk-cancel').onclick = () => lkFinish(null);
+$('lk-dlg').addEventListener('close', () => lkFinish(null));
+$('lk-form').addEventListener('submit', e => { e.preventDefault(); lkFinish(lkRows.filter(x => x.on).map(x => x.id)); });
+
 /* ---------- Import vendors from Contacts ---------- */
 // Reads contact cards (.vcf), the format iPhone and Mac Contacts share and export.
 function parseVcf(text) {

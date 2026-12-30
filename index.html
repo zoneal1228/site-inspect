@@ -334,6 +334,14 @@ a.btn{text-decoration:none;font-weight:600}
 .clist span{display:flex;flex-direction:column;min-width:0}
 .clist small{color:var(--mute);font-size:13px}
 .clist .have{opacity:.5}
+.lkbox{margin:0 0 14px}
+.lkbox .lkh{font-size:13px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin:0 4px 6px}
+.lkchips{display:flex;flex-wrap:wrap;gap:8px}
+.lkchip{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:8px 12px;border:0;border-radius:999px;background:var(--panel);color:var(--ink);font:inherit;font-size:15px;box-shadow:inset 0 0 0 1px var(--line)}
+.lkchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lkchip small{color:var(--mute);font-size:12px}
+.lkchip .ic{width:16px;height:16px;color:var(--tint);flex:none}
+.lkadd{background:transparent;color:var(--tint);font-weight:600;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--tint) 40%,transparent)}
 .linkbtn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin:-2px 0 12px;padding:11px;border:0;border-radius:12px;background:var(--panel);color:var(--tint);font:inherit;font-size:16px;font-weight:600}
 .mo .wide{width:100%;display:flex;align-items:center;justify-content:center;gap:8px;margin:8px 0}
 .mo .steps{background:var(--panel);border-radius:12px;padding:4px 14px;margin:12px 0;font-size:15px;line-height:1.45}
@@ -470,7 +478,7 @@ a.btn{text-decoration:none;font-weight:600}
       </div>
       <input id="bkFile" type="file" accept=".json,application/json" class="hidden">
     </div>
-    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 44</p>
+    <p class="hint noprint" id="appVer" style="text-align:center">McKinley Facilities · version 45</p>
   </section>
 
   <section id="detail" class="hidden">
@@ -481,6 +489,7 @@ a.btn{text-decoration:none;font-weight:600}
       <div class="meta" id="rMeta"></div>
     </div>
     <div id="inspSub" class="insp-sub noprint"></div>
+    <div id="links" class="noprint"></div>
     <div id="checks" class="noprint"></div>
     <div id="filters" class="filters noprint"></div>
     <div id="itemList"></div>
@@ -579,6 +588,7 @@ a.btn{text-decoration:none;font-weight:600}
       <button id="mCopy"><svg class="ic" aria-hidden="true"><use href="#i-copy"/></svg>Copy notes as text</button>
     </div>
     <div class="list">
+      <button id="mLink"><svg class="ic" aria-hidden="true"><use href="#i-link"/></svg>Link to project</button>
       <button id="mCheck"><svg class="ic" aria-hidden="true"><use href="#i-list"/></svg>Run a checklist</button>
       <button id="mLib"><svg class="ic" aria-hidden="true"><use href="#i-image"/></svg>Add photos from library</button>
       <button id="mSite"><svg class="ic" aria-hidden="true"><use href="#i-building"/></svg>Start next site</button>
@@ -707,6 +717,8 @@ a.btn{text-decoration:none;font-weight:600}
   </section>
   <section id="pj-detail" class="hidden">
     <div class="card summary" id="pj-summary"></div>
+    <h3 class="sec-h" id="pj-linkH">Inspections</h3>
+    <div id="pj-links"></div>
     <h3 class="sec-h" id="pj-filesH">Files</h3>
     <div class="card" id="pj-files"></div>
     <div class="row addph" style="margin-top:10px"><button type="button" id="pj-dFile"><svg class="ic" aria-hidden="true"><use href="#i-clip"/></svg>Attach files</button></div>
@@ -928,6 +940,14 @@ a.btn{text-decoration:none;font-weight:600}
   </div>
 </dialog>
 
+<dialog id="lk-dlg" class="mo">
+  <form class="sheet" method="dialog" id="lk-form">
+    <h2 id="lk-h">Link</h2>
+    <input id="lk-search" class="search" type="search" placeholder="Search" aria-label="Search" autocomplete="off">
+    <div id="lk-list" class="clist"></div>
+    <div class="row foot"><button type="button" id="lk-cancel">Cancel</button><button class="primary" value="save" id="lk-save">Save</button></div>
+  </form>
+</dialog>
 <dialog id="v-impDlg" class="mo">
   <form class="sheet" method="dialog">
     <h2>Import from Contacts</h2>

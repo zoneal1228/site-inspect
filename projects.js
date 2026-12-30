@@ -296,6 +296,11 @@ async function renderDetail() {
   const allFiles = [...(p.files || []).map(f => ({f, from: 'Project', at: f.added || p.created})),
     ...ups.flatMap(u => (u.files || []).map(f => ({f, from: 'Update ' + fmtDate(u.created), at: f.added || u.created})))].sort((a, b) => b.at - a.at);
   $('filesH').textContent = allFiles.length ? `Files (${allFiles.length})` : 'Files';
+  if (window.Links) {
+    const li = await window.Links.inspsOf(p.id);
+    $('linkH').textContent = li.length ? `Inspections (${li.length})` : 'Inspections';
+    $('links').innerHTML = `<div class="lkbox">${window.Links.chips(li, 'insp', li.length ? 'Change' : 'Link inspection')}</div>`;
+  }
   $('files').innerHTML = allFiles.length ? `<div class="flist">${allFiles.map((x, i) => fileRow(x.f, i, `${fmtSize(x.f.size)} · ${x.from}`)).join('')}</div>`
     : '<div class="none">No files yet. Tap <b>Attach files</b> below to add plans, quotes or other documents.</div>';
   $('files').onclick = e => {
@@ -349,7 +354,7 @@ $('dFileIn').addEventListener('change', async e => {
 $('back').onclick = () => history.back();
 // Changes from other devices arrived through home PC sync: redraw what's on screen.
 async function syncRefresh(kinds) {
-  if (!kinds.some(k => k === 'projects' || k === 'updates')) return;
+  if (!kinds.some(k => k === 'projects' || k === 'updates' || k === 'insp')) return;
   const open = document.querySelector('dialog[open]');
   if (open) return open.addEventListener('close', () => syncRefresh(kinds), {once: true});
   if (!$('detail').classList.contains('hidden') && cur) {
@@ -361,6 +366,12 @@ async function syncRefresh(kinds) {
 }
 addEventListener('sync-pulled', e => syncRefresh(e.detail || []));
 addEventListener('vendors-changed', () => syncRefresh(['projects']));
+addEventListener('links-changed', () => { if (cur && !$('detail').classList.contains('hidden')) renderDetail(); });
+$('links').addEventListener('click', e => {
+  const i = e.target.closest('[data-lk-insp]');
+  if (i) { window.switchApp?.('insp'); return window.InspApp?.open(i.dataset.lkInsp); }
+  if (e.target.closest('[data-lk-add]') && cur) window.Links.pickForProject(cur);
+});
 addEventListener('popstate', () => { if (!$('detail').classList.contains('hidden')) { cur = null; show('home'); renderHome(); } });
 
 /* ---------- project dialog ---------- */
@@ -768,6 +779,8 @@ async function buildPdf(projects, {sinceDays, photos: withPhotos, title}) {
     if (nextOf(p, nexts)) { lines('Next steps: ' + nextOf(p, nexts), 10.5, 'bold'); y += 2; }
     const facts = [dueInfo(p)?.label, vendorOf(p) && 'Vendor: ' + vendorOf(p).name + (vendorOf(p).phone ? ' ' + vendorOf(p).phone : ''), p.quote != null && 'Quote ' + usd(p.quote), p.cost != null && 'Final cost ' + usd(p.cost)].filter(Boolean);
     if (facts.length) { lines(facts.join('   ·   '), 10, 'normal', mute); y += 2; }
+    const li = window.Links ? await window.Links.inspsOf(p.id) : [];
+    if (li.length) { lines('Inspections: ' + li.map(i => (i.title ? i.name + ' · ' + i.title : i.name) + ' (' + fmtDate(i.created) + ')').join(', '), 10, 'normal', mute); y += 2; }
     if (p.desc) { lines(p.desc, 10, 'normal', mute); y += 2; }
     if (p.files?.length) { lines('Files: ' + p.files.map(f => f.name).join(', '), 10, 'normal', mute); y += 2; }
     lines(`Started ${fmtDate(p.created)}  ·  Last updated ${fmtDate(p.updated)}`, 9, 'normal', mute);
